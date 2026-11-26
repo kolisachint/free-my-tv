@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  * Text first: the apps and the titles on the TV answer at once, then each network source merges into the same list as
  * it arrives (one answer per arrival). Then each title's ways to watch arrive in parallel, one answer each; the last one
  * is final (partial false). A Cinemeta-only title first gets its TMDB id (/find by IMDb id). If TMDB fails, the Cinemeta
- * titles still show with their pictures. The work runs on POOL, its own 3 threads (never Work.io, so the home's rows and
+ * titles still show with their pictures. The work runs on POOL, its own 4 threads (never Work.io, so the home's rows and
  * recs can't starve it); nothing on POOL waits for another POOL job. A query has one deadline (DEADLINE_MS, on the main
  * thread): when it passes, what is there is answered as final and the requests in flight are cut. A newer query() or
  * cancel() cuts the one running.
@@ -64,11 +64,14 @@ final class Search {
     /** A whole query, from the keys to the final answer. */
     private static final long DEADLINE_MS = 15_000L;
     private static final int MIN_NOW = 2, MIN_TYPED = 3;
+    /** TMDB's request and its one retry, together: a hung connect fails in about 5 s (4 s, then the retry's 1 s connect). */
+    private static final long TMDB_CAP_MS = 5000L;
+    private static final int RETRY_CONNECT_MS = 1000, RETRY_MIN_MS = 1000;
     /** A network source: still waiting, answered, or failed (the request errored, or the deadline passed first). */
     private static final int PENDING = 0, OK = 1, FAILED = 2;
 
-    /** Search's own 3 daemon threads at the default priority (not background). */
-    private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(3, 3, 20, TimeUnit.SECONDS,
+    /** Search's own 4 daemon threads at the default priority (not background): TMDB and the two Cinemeta jobs, and a spare for details. */
+    private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(4, 4, 20, TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(), r -> {
                 Thread t = new Thread(() -> {
                     Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT);
@@ -96,6 +99,7 @@ final class Search {
         static final int TMDB = 0, LOCAL = 1, CINEMETA = 2;   // the order of the sources within a score band
         Title t;
         final int score, source, order;   // score: Fuzzy (0 = no match); order: its place in its own source
+        boolean queued;                   // its details are queued or done (lock held)
 
         Hit(Title t, int score, int source, int order) {
             this.t = t;
@@ -122,9 +126,12 @@ final class Search {
         final Runnable deadline = this::expire;
         List<AppMatch> apps = new ArrayList<>();
         final List<Hit> hits = new ArrayList<>();   // every source's titles so far (merge() picks the list)
+        List<Hit> shown = new ArrayList<>();        // the merged list's hits (at most MAX_TITLES): the ones whose details are fetched
         List<Title> top = new ArrayList<>();        // the merged list, as the last answer showed it
         int tmdb = PENDING, cinemeta = PENDING;
-        int left;                                   // jobs still to come: the two sources, then each title's details
+        int cinemetaLeft = 2;                       // Cinemeta's movie and show jobs still to answer
+        int left;                                   // jobs still to come: the sources, then each shown title's details
+        Net.Cancel retry;                           // TMDB's one retry, cut with the query
         boolean done;
 
         Run(Context app, String text, Callback cb) {
@@ -158,27 +165,63 @@ final class Search {
             List<Hit> sorted = new ArrayList<>(hits);
             Collections.sort(sorted, BEST);
             Map<String, Integer> at = new HashMap<>();
-            List<Title> out = new ArrayList<>();
+            List<Hit> out = new ArrayList<>();
             for (Hit h : sorted) {
                 List<String> keys = keys(h.t);
                 Integer slot = null;
                 for (String k : keys) if (slot == null) slot = at.get(k);
                 if (slot == null) {
                     slot = out.size();
-                    out.add(h.t);
-                } else if (h.t.detailed && !out.get(slot).detailed) {
-                    out.set(slot, h.t);
+                    out.add(h);
+                } else if (h.t.detailed && !out.get(slot).t.detailed) {
+                    out.set(slot, h);
                 }
                 for (String k : keys) at.put(k, slot);
             }
-            top = out.size() > MAX_TITLES ? new ArrayList<>(out.subList(0, MAX_TITLES)) : out;
+            shown = out.size() > MAX_TITLES ? new ArrayList<>(out.subList(0, MAX_TITLES)) : out;
+            top = new ArrayList<>();
+            for (Hit h : shown) top.add(h.t);
+        }
+
+        /** Cuts this query's requests, the TMDB retry too (any thread). */
+        synchronized void cut() {
+            cancel.cancel();
+            if (retry != null) retry.cancel();
+        }
+
+        /** A title from Cinemeta or the TV is already in (lock held). */
+        boolean hasTitles() {
+            for (Hit h : hits) if (h.source != Hit.TMDB) return true;
+            return false;
+        }
+
+        /** A TMDB title with this IMDb id is already in (lock held). */
+        boolean inTmdb(Title t) {
+            if (t.imdbId.isEmpty()) return false;
+            for (Hit h : hits) if (h.source == Hit.TMDB && t.imdbId.equals(h.t.imdbId)) return true;
+            return false;
+        }
+
+        /**
+         * Queues the details of the shown titles that have none yet, top first (lock held; the local titles have none to
+         * fetch). Called before each answer, so `left` counts them before the query can end. A title pushed out of the
+         * list before its job starts is skipped then (see detailed).
+         */
+        void queueDetails() {
+            merge();
+            for (Hit h : shown) {
+                if (h.source == Hit.LOCAL || h.queued) continue;
+                h.queued = true;
+                left++;
+                POOL.execute(() -> detailed(this, h));
+            }
         }
 
         /** The deadline (main thread): the requests are cut, and what is there is the answer. */
         void expire() {
             synchronized (this) {
                 if (done) return;
-                cancel.cancel();
+                cut();
                 if (tmdb == PENDING) tmdb = FAILED;
                 if (cinemeta == PENDING) cinemeta = FAILED;
                 left = 0;
@@ -207,7 +250,7 @@ final class Search {
         running = null;
         if (old == null) return;
         Work.MAIN.removeCallbacks(old.deadline);
-        old.cancel.cancel();
+        old.cut();
     }
 
     /**
@@ -215,6 +258,7 @@ final class Search {
      * each title's details after its source answers).
      */
     private static void search(Run run, boolean now) {
+        if (run.cancel.isCancelled()) return;
         try {
             List<AppMatch> apps = apps(run.app, run.text);
             boolean net = run.text.length() >= (now ? MIN_NOW : MIN_TYPED);
@@ -228,11 +272,12 @@ final class Search {
                     return;
                 }
                 // Without a TMDB key TMDB is failed from the start; Cinemeta needs no key and still answers.
-                run.left = Tmdb.hasKey() ? 2 : 1;
+                run.left = Tmdb.hasKey() ? 3 : 2;
                 if (!Tmdb.hasKey()) run.tmdb = FAILED;
                 run.give(false);   // the apps and the titles on the TV: on screen now
                 if (Tmdb.hasKey()) POOL.execute(() -> tmdbSource(run));
-                POOL.execute(() -> cinemetaSource(run));
+                POOL.execute(() -> cinemetaSource(run, true));
+                POOL.execute(() -> cinemetaSource(run, false));
             }
         } catch (Throwable e) {
             if (run.cancel.isCancelled()) return;
@@ -246,11 +291,12 @@ final class Search {
         }
     }
 
-    /** POOL: TMDB's /search/multi, then one details job per title. */
+    /** POOL: TMDB's /search/multi, then the details of the titles shown. */
     private static void tmdbSource(Run run) {
+        if (run.cancel.isCancelled()) return;
         List<Hit> found = null;
         try {
-            found = tmdbHits(run.text, multi(run.text, run.cancel));
+            found = tmdbHits(run.text, multi(run, run.text));
         } catch (Throwable e) {
             if (!run.cancel.isCancelled()) AppLog.w("search: TMDB: " + e);
         }
@@ -258,55 +304,52 @@ final class Search {
             if (run.done) return;
             run.left--;
             run.tmdb = found == null ? FAILED : OK;
-            if (found != null) {
-                for (Hit h : found) {
-                    run.hits.add(h);
-                    run.left++;
-                    POOL.execute(() -> detailed(run, h));
-                }
-            }
+            if (found != null) run.hits.addAll(found);
+            run.queueDetails();
             run.give(run.left == 0);
         }
     }
 
-    /** POOL: Cinemeta's movies and shows matching the text (the first MAX_TITLES), then one details job per title. */
-    private static void cinemetaSource(Run run) {
-        List<Hit> found = new ArrayList<>();
-        int errors = 0;
-        for (boolean movie : new boolean[] {true, false}) {
-            try {
-                found.addAll(cinemeta(run.app, run.text, movie, run.cancel));
-            } catch (Throwable e) {
-                errors++;
-                if (!run.cancel.isCancelled()) AppLog.w("search: Cinemeta: " + e);
-            }
+    /** POOL: Cinemeta's movies or shows matching the text (one job each, side by side), then the details of the titles shown. */
+    private static void cinemetaSource(Run run, boolean movie) {
+        if (run.cancel.isCancelled()) return;
+        List<Hit> found = null;
+        try {
+            found = cinemeta(run.app, run.text, movie, run.cancel);
+        } catch (Throwable e) {
+            if (!run.cancel.isCancelled()) AppLog.w("search: Cinemeta: " + e);
         }
-        Collections.sort(found, BEST);
-        if (found.size() > MAX_TITLES) found = new ArrayList<>(found.subList(0, MAX_TITLES));
         synchronized (run) {
             if (run.done) return;
             run.left--;
-            run.cinemeta = errors < 2 ? OK : FAILED;
-            for (Hit h : found) {
-                run.hits.add(h);
-                run.left++;
-                POOL.execute(() -> detailed(run, h));
+            run.cinemetaLeft--;
+            if (found != null) {
+                run.cinemeta = OK;
+                run.hits.addAll(found);
+            } else if (run.cinemetaLeft == 0 && run.cinemeta == PENDING) {
+                run.cinemeta = FAILED;   // both kinds failed (one that answered keeps it OK)
             }
+            run.queueDetails();
             run.give(run.left == 0);
         }
     }
 
     /**
-     * POOL: one title's details (a Cinemeta-only title gets its TMDB id first), then its place in the list and a new
-     * answer. A title TMDB can't resolve, or whose details fail, stays as it was (its Cinemeta picture, no ways to watch).
+     * POOL: one title's details (a Cinemeta-only title gets its TMDB id first, unless TMDB already has its IMDb id), then
+     * its place in the list and a new answer. A title TMDB can't resolve, or whose details fail, stays as it was (its
+     * Cinemeta picture, no ways to watch). A title no longer in the list, a cut query's job, returns before any request.
      */
     private static void detailed(Run run, Hit hit) {
+        if (run.cancel.isCancelled()) return;
         Title out = null;
-        boolean tmdbUp;
-        synchronized (run) { tmdbUp = run.tmdb != FAILED; }
+        boolean wanted, canResolve;
+        synchronized (run) {
+            wanted = run.shown.contains(hit);
+            canResolve = run.tmdb != FAILED && Tmdb.hasKey() && !run.inTmdb(hit.t);
+        }
         try {
-            if (!run.cancel.isCancelled()) {
-                out = hit.t.tmdbId != 0 ? hit.t : tmdbUp && Tmdb.hasKey() ? resolve(hit.t, run.cancel) : null;
+            if (wanted && !run.cancel.isCancelled()) {
+                out = hit.t.tmdbId != 0 ? hit.t : canResolve ? resolve(hit.t, run.cancel) : null;
                 if (out != null) out = detail(run.app, out, run.cancel);
                 if (out != null && out.detailed) Catalog.get(run.app).remember(out);
             }
@@ -316,7 +359,9 @@ final class Search {
         synchronized (run) {
             if (run.done) return;
             if (out != null) hit.t = out;
+            if (!wanted) hit.queued = false;   // queued again if it is shown later
             run.left--;
+            run.queueDetails();
             run.give(run.left == 0);
         }
     }
@@ -341,23 +386,30 @@ final class Search {
     }
 
     /**
-     * The /search/multi answer: cached by query, else one request (cancellable, 4 s connect, 6 s read). One retry when
-     * the connection failed (not when TMDB answered with an error).
+     * The /search/multi answer: cached by query, else one request (cancellable, 4 s connect, 6 s read). One quick retry
+     * when the connection failed (not when TMDB answered with an error), and only while the query is live and no other
+     * source has given a title yet. The retry gets what is left of TMDB_CAP_MS, so both tries end within 5 s.
      */
-    private static JSONObject multi(String text, Net.Cancel cancel) throws Exception {
+    private static JSONObject multi(Run run, String text) throws Exception {
         String cached;
         synchronized (MULTI) { cached = MULTI.get(text); }
         if (cached != null) return new JSONObject(cached);
         String path = "/search/multi?query=" + URLEncoder.encode(text, "UTF-8") + "&language=" + Tmdb.LANG
                 + "&region=" + Tmdb.REGION + "&include_adult=false&page=1";
         JSONObject resp;
+        long start = System.currentTimeMillis();
         try {
-            resp = Tmdb.get(path, cancel);
+            resp = Tmdb.get(path, run.cancel);
         } catch (Net.HttpError e) {
             throw e;
         } catch (IOException e) {
-            if (cancel.isCancelled()) throw e;
-            resp = Tmdb.get(path, cancel);
+            long left = TMDB_CAP_MS - (System.currentTimeMillis() - start);
+            Net.Cancel again;
+            synchronized (run) {
+                if (run.done || run.cancel.isCancelled() || run.hasTitles() || left < RETRY_MIN_MS) throw e;
+                again = run.retry = new Net.Cancel(RETRY_CONNECT_MS, (int) left, true);
+            }
+            resp = Tmdb.get(path, again);
         }
         synchronized (MULTI) { MULTI.put(text, resp.toString()); }
         return resp;
@@ -414,7 +466,7 @@ final class Search {
             JSONArray genres = m.optJSONArray("genres");
             for (int g = 0; genres != null && g < genres.length() && t.genres.size() < 2; g++) t.genres.add(genres.optString(g));
             t.stremio = stremio;
-            out.add(new Hit(t, Fuzzy.score(text, name), Hit.CINEMETA, i));
+            out.add(new Hit(t, Fuzzy.score(text, name), Hit.CINEMETA, i * 2 + (movie ? 0 : 1)));
         }
         return out;
     }
