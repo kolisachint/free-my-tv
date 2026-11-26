@@ -1,25 +1,34 @@
 package io.freemytv;
 
 import android.content.Context;
+import android.os.Process;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Search: TMDB's /search/multi (movies and shows, en-US, your region, no adult titles) plus the apps on the TV whose
- * name matches. The caller debounces (~300 ms after the last key). A new query() cuts the one still running.
- * Titles are best first: the top 3 land first as summaries, then with their ways to watch and the rest (up to
- * 10) as summaries (a second partial Result), the rest detailed when no newer query is pending (the final Result; Recs.details fills any gap
- * left by a cut-off query when a title is opened). The last 20 /search/multi answers are cached, so retyping is
- * instant and never touches the network.
+ * name matches. The caller debounces (~250 ms after the last key) or searches at once (Enter).
+ *
+ * Text first: the titles go out as summaries the moment /search/multi answers; then each one's ways to watch arrives
+ * in parallel and is merged into the same list, one answer per arrival (the last one is final, partial false). The
+ * work runs on POOL, its own 3 threads (never Work.io, so the home's rows and recs can't starve it); nothing on POOL
+ * waits for another POOL job. A query has one deadline (DEADLINE_MS, on the main thread): when it passes, what is
+ * there is answered as final and the requests in flight are cut. A newer query() or cancel() cuts the one running.
+ *
+ * Caches (memory only): the last 20 /search/multi answers by query, the last 60 detailed titles by kind:id. The
+ * installed apps are read on POOL (warm on open, again after a package change), never on the main thread.
  */
 final class Search {
     private Search() {}
@@ -38,94 +47,186 @@ final class Search {
         String query = "";
         List<Title> titles = new ArrayList<>();     // at most 10, best first
         List<AppMatch> apps = new ArrayList<>();    // best first
-        boolean partial;                            // titles are in but their ways to watch are still coming (a final Result follows)
+        boolean partial;                            // more is coming for this query (the ways to watch); a final Result follows
         boolean failed;                             // the network or TMDB failed (titles is empty then)
     }
 
     interface Callback { void onResult(Result result); }
 
-    private static final int MAX_TITLES = 10, DETAILED = 3, CACHE_SIZE = 20;
-    private static int generation;
-    private static Net.Cancel running;
+    private static final int MAX_TITLES = 10, MULTI_CACHE = 20, DETAIL_CACHE = 60;
+    /** Tighter than the home's 8 s / 15 s: a slow TMDB shows "No connection" sooner. */
+    private static final int CONNECT_MS = 4000, READ_MS = 6000;
+    /** A whole query, from the keys to the final answer. */
+    private static final long DEADLINE_MS = 15_000L;
+    private static final int MIN_NOW = 2, MIN_TYPED = 3;
+
+    /** Search's own 3 daemon threads at the default priority (not background). */
+    private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(3, 3, 20, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(), r -> {
+                Thread t = new Thread(() -> {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT);
+                    r.run();
+                }, "fmtv-search");
+                t.setDaemon(true);
+                return t;
+            });
+
+    static { POOL.allowCoreThreadTimeOut(true); }
+
+    /** The query on screen (or on its way): the only one whose answers are posted. Main thread only, read by POOL. */
+    private static volatile Run running;
     // The last /search/multi answers by exact query (raw JSON, memory only): retyping never hits the network.
     private static final LinkedHashMap<String, String> MULTI = new LinkedHashMap<String, String>(32, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, String> e) { return size() > CACHE_SIZE; }
+        @Override protected boolean removeEldestEntry(Map.Entry<String, String> e) { return size() > MULTI_CACHE; }
+    };
+    // Detailed titles (with their ways to watch) by kind:id. Installed flags are re-read on every hit.
+    private static final LinkedHashMap<String, Title> DETAILS = new LinkedHashMap<String, Title>(96, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Title> e) { return size() > DETAIL_CACHE; }
     };
 
-    /**
-     * Runs the search in the background and calls `cb` on the main thread, unless a newer query() or cancel() came
-     * first (then never). Fewer than 3 letters: answers at once with only app matches, no network.
-     */
-    static synchronized void query(Context c, String q, Callback cb) {
-        final Context app = c.getApplicationContext();
-        final String text = q == null ? "" : q.trim();
-        final int mine = ++generation;
-        if (running != null) running.cancel();
-        final Net.Cancel cancel = running = new Net.Cancel();
-        if (text.length() < 3 || !Tmdb.hasKey()) {
-            Work.io(() -> {   // the package list is read off the main thread
-                if (cancel.isCancelled()) return;
-                Result r = new Result();
-                r.query = text;
-                r.apps = apps(app, text);
-                r.failed = !Tmdb.hasKey() && text.length() >= 3;
-                Work.MAIN.post(() -> { if (current(mine)) cb.onResult(r); });
-            });
-            return;
+    /** One query: its state changes under its own lock (POOL threads and the deadline on the main thread meet here). */
+    private static final class Run {
+        final Context app;
+        final String text;
+        final Callback cb;
+        final Net.Cancel cancel = new Net.Cancel(CONNECT_MS, READ_MS);
+        final Runnable deadline = this::expire;
+        List<AppMatch> apps = new ArrayList<>();
+        List<Title> top;            // null until /search/multi answered
+        int left;                   // details still to come
+        boolean failed, done;
+
+        Run(Context app, String text, Callback cb) {
+            this.app = app;
+            this.text = text;
+            this.cb = cb;
         }
-        // One shared io job (never a thread per query): a newer query() cancels this one before it starts or mid-flight.
-        Work.io(() -> {
-            if (cancel.isCancelled()) return;
+
+        /** Posts the answer so far (lock held). `last` ends the query. */
+        void give(boolean last) {
+            if (done) return;
+            if (last) {
+                done = true;
+                Work.MAIN.removeCallbacks(deadline);
+            }
             Result r = new Result();
             r.query = text;
-            r.apps = apps(app, text);
-            try {
-                r.titles = titles(app, text, cancel, early -> {
-                    Result p = new Result();
-                    p.query = text;
-                    p.apps = r.apps;
-                    p.titles = early;
-                    p.partial = true;
-                    Work.MAIN.post(() -> { if (current(mine)) cb.onResult(p); });
-                });
-            } catch (Throwable e) {
-                if (cancel.isCancelled()) return;
-                r.failed = true;
-                AppLog.w("search '" + text.length() + " letters' failed: " + e);
+            r.apps = new ArrayList<>(apps);
+            r.titles = top == null ? new ArrayList<>() : new ArrayList<>(top);
+            r.partial = !last;
+            r.failed = failed;
+            Work.MAIN.post(() -> { if (running == this) cb.onResult(r); });
+        }
+
+        /** The deadline (main thread): the requests are cut, and what is there is the answer. */
+        void expire() {
+            synchronized (this) {
+                if (done) return;
+                cancel.cancel();
+                failed = top == null;
+                give(true);
             }
-            if (cancel.isCancelled()) return;
-            Work.MAIN.post(() -> { if (current(mine)) cb.onResult(r); });
-        });
-    }
-
-    /** Cuts the running query (the search screen closed). */
-    static synchronized void cancel() {
-        generation++;
-        if (running != null) running.cancel();
-        running = null;
-    }
-
-    private static synchronized boolean current(int g) {
-        return g == generation;
+        }
     }
 
     /**
-     * The ranked titles (best first). Publishes twice through `early`: the top 3 summaries first, then the top 3 with
-     * their ways to watch plus the other summaries (up to 10); the rest are detailed only when no newer query is pending (the caller drops a cut-off
-     * result, and Recs.details fills any gap when a title is opened). The /search/multi answer is cached per
-     * query, so retyping never touches the network.
+     * Runs the search on POOL and calls `cb` on the main thread with the answers, unless a newer query() or cancel()
+     * came first (then never). `now` (Enter, voice, the chips) searches from 2 letters; typing waits for 3. Shorter
+     * queries, or no TMDB key, answer at once with the app matches only.
      */
-    private static List<Title> titles(Context c, String text, Net.Cancel cancel, Consumer<List<Title>> early) throws Exception {
-        JSONObject resp;
-        String cached;
-        synchronized (Search.class) { cached = MULTI.get(text); }
-        if (cached != null) {
-            resp = new JSONObject(cached);
-        } else {
-            resp = Tmdb.get("/search/multi?query=" + URLEncoder.encode(text, "UTF-8") + "&language=" + Tmdb.LANG
-                    + "&region=" + Tmdb.REGION + "&include_adult=false&page=1", cancel);
-            synchronized (Search.class) { MULTI.put(text, resp.toString()); }
+    static void query(Context c, String q, boolean now, Callback cb) {
+        final String text = q == null ? "" : q.trim();
+        cancel();
+        Run run = new Run(c.getApplicationContext(), text, cb);
+        running = run;
+        Work.MAIN.postDelayed(run.deadline, DEADLINE_MS);
+        POOL.execute(() -> search(run, now));
+    }
+
+    /** Cuts the running query (the search screen closed, or a newer query replaces it). Main thread. */
+    static void cancel() {
+        Run old = running;
+        running = null;
+        if (old == null) return;
+        Work.MAIN.removeCallbacks(old.deadline);
+        old.cancel.cancel();
+    }
+
+    /** POOL: the apps, then /search/multi, then the details (each on its own POOL job). */
+    private static void search(Run run, boolean now) {
+        try {
+            List<AppMatch> apps = apps(run.app, run.text);
+            synchronized (run) {
+                run.apps = apps;
+                if (run.text.length() < (now ? MIN_NOW : MIN_TYPED) || !Tmdb.hasKey()) {
+                    run.failed = !Tmdb.hasKey() && run.text.length() >= MIN_TYPED;
+                    run.give(true);
+                    return;
+                }
+            }
+            List<Title> top = rank(run.text, multi(run.text, run.cancel));
+            synchronized (run) {
+                run.top = top;
+                run.left = top.size();
+                run.give(top.isEmpty());   // text first: the summaries are on screen now
+            }
+            for (int i = 0; i < top.size(); i++) {
+                final int slot = i;
+                final Title summary = top.get(i);
+                POOL.execute(() -> detailed(run, slot, summary));
+            }
+        } catch (Exception e) {
+            if (run.cancel.isCancelled()) return;
+            AppLog.w("search '" + run.text.length() + " letters' failed: " + e);
+            synchronized (run) {
+                run.failed = true;
+                run.give(true);
+            }
         }
+    }
+
+    /** POOL: one title's ways to watch, then its slot in the list and a new answer (the last one is final). */
+    private static void detailed(Run run, int slot, Title summary) {
+        Title d = null;
+        try {
+            if (!run.cancel.isCancelled()) d = detail(run.app, summary, run.cancel);
+        } catch (Exception e) {
+            if (!run.cancel.isCancelled()) AppLog.w("search: details " + summary.tmdbId + ": " + e.getMessage());
+        }
+        if (d != null) Catalog.get(run.app).remember(d);
+        synchronized (run) {
+            if (run.done) return;
+            if (d != null) run.top.set(slot, d);
+            run.left--;
+            run.give(run.left == 0);
+        }
+    }
+
+    /**
+     * The /search/multi answer: cached by query, else one request (cancellable, 4 s connect, 6 s read). One retry when
+     * the connection failed (not when TMDB answered with an error).
+     */
+    private static JSONObject multi(String text, Net.Cancel cancel) throws Exception {
+        String cached;
+        synchronized (MULTI) { cached = MULTI.get(text); }
+        if (cached != null) return new JSONObject(cached);
+        String path = "/search/multi?query=" + URLEncoder.encode(text, "UTF-8") + "&language=" + Tmdb.LANG
+                + "&region=" + Tmdb.REGION + "&include_adult=false&page=1";
+        JSONObject resp;
+        try {
+            resp = Tmdb.get(path, cancel);
+        } catch (Net.HttpError e) {
+            throw e;
+        } catch (IOException e) {
+            if (cancel.isCancelled()) throw e;
+            resp = Tmdb.get(path, cancel);
+        }
+        synchronized (MULTI) { MULTI.put(text, resp.toString()); }
+        return resp;
+    }
+
+    /** The ranked summaries (best first, at most 10) from a /search/multi answer. */
+    private static List<Title> rank(String text, JSONObject resp) throws Exception {
         JSONArray found = resp.getJSONArray("results");
         final List<Title> list = new ArrayList<>();
         final List<Integer> scores = new ArrayList<>();
@@ -150,46 +251,29 @@ final class Search {
         });
         final List<Title> top = new ArrayList<>();
         for (int i : order) if (top.size() < MAX_TITLES) top.add(list.get(i));
-        int first = Math.min(DETAILED, top.size());
-        early.accept(new ArrayList<>(top.subList(0, first)));   // wave 1: the top 3 summaries, at once
-        detailInto(c, top, 0, first, cancel);
-        if (cancel.isCancelled()) return top;
-        if (top.size() > first) early.accept(new ArrayList<>(top));   // wave 2: the top 3 detailed, the rest as summaries (up to 10)
-        if (cancel.isCancelled()) return top;   // a newer query is pending: leave the rest as summaries
-        detailInto(c, top, first, top.size(), cancel);
-        if (cancel.isCancelled()) return top;
-        for (Title t : top) Catalog.get(c).remember(t);
         return top;
     }
 
     /**
-     * Details slots [from, to): one call each (details with watch providers and the IMDb id), 4 at a time. Each
-     * job writes only its own array slot; the finished titles are copied back here, on this thread, so the fan
-     * threads never touch the published list.
+     * One title with its ways to watch (append_to_response=watch/providers,external_ids), from the details cache when
+     * it is there. Installed flags and Stremio are read again every time: an app may have been installed since.
      */
-    private static void detailInto(Context c, List<Title> top, int from, int to, Net.Cancel cancel) {
-        if (from >= to) return;
-        final Title[] slots = new Title[to - from];
-        List<Runnable> jobs = new ArrayList<>();
-        for (int i = from; i < to; i++) {
-            final int slot = i;
-            final Title t = top.get(i);
-            jobs.add(() -> {
-                if (cancel.isCancelled()) return;
-                try {
-                    Title n = t.copy();
-                    JSONObject o = Tmdb.get("/" + t.kind + "/" + t.tmdbId + "?language=" + Tmdb.LANG
-                            + "&append_to_response=watch/providers,external_ids", cancel);
-                    Tmdb.details(c, n, o);
-                    n.stremio = !n.imdbId.isEmpty() && Services.stremioInstalled(c);
-                    slots[slot - from] = n;
-                } catch (Exception e) {
-                    if (!cancel.isCancelled()) AppLog.w("search: details " + t.tmdbId + ": " + e.getMessage());
-                }
-            });
+    private static Title detail(Context c, Title t, Net.Cancel cancel) throws Exception {
+        Title hit;
+        synchronized (DETAILS) { hit = DETAILS.get(t.key()); }
+        Title n;
+        if (hit != null) {
+            n = hit.copy();
+            Tmdb.refreshInstalled(c, n);
+        } else {
+            JSONObject o = Tmdb.get("/" + t.kind + "/" + t.tmdbId + "?language=" + Tmdb.LANG
+                    + "&append_to_response=watch/providers,external_ids", cancel);
+            n = t.copy();
+            Tmdb.details(c, n, o);
+            synchronized (DETAILS) { DETAILS.put(t.key(), n.copy()); }
         }
-        Work.all(jobs);
-        for (int i = from; i < to; i++) if (slots[i - from] != null) top.set(i, slots[i - from]);
+        n.stremio = !n.imdbId.isEmpty() && Services.stremioInstalled(c);
+        return n;
     }
 
     /** Scores within 300 of each other count as the same band (so popularity order breaks the tie). */
@@ -199,16 +283,26 @@ final class Search {
 
     // MARK: - Apps
 
+    private static final Object APPS = new Object();
+    private static volatile boolean appsStale = true;
     private static List<String[]> launchable;
-    private static long launchableAt;
 
-    /** Reads the installed apps in the background so the first letters typed answer from the cache. */
+    /** Reads the installed apps on POOL (on open), so the first letters typed answer from the list in memory. */
     static void warm(Context c) {
         final Context app = c.getApplicationContext();
-        Work.io(() -> installedApps(app));
+        forgetApps();
+        POOL.execute(() -> installedApps(app));
     }
 
-    /** Installed apps whose name matches (case and accent insensitive, word prefix or substring, one typo from 4 letters). */
+    /** The package list changed: the next search (or warm) reads it again. Any thread. */
+    static void forgetApps() {
+        appsStale = true;
+    }
+
+    /**
+     * Installed apps whose name matches (case and accent insensitive, word prefix or substring, one typo from 4 letters).
+     * Reads the package list only when it is stale: call it off the main thread.
+     */
     static List<AppMatch> apps(Context c, String q) {
         List<AppMatch> out = new ArrayList<>();
         if (q == null || Fuzzy.norm(q).isEmpty()) return out;
@@ -223,17 +317,18 @@ final class Search {
         return out;
     }
 
-    private static synchronized List<String[]> installedApps(Context c) {
-        long now = System.currentTimeMillis();
-        if (launchable == null || now - launchableAt > 60_000L || now < launchableAt) {
-            List<String[]> list = new ArrayList<>();
-            for (String[] a : HomeApps.launchable(c)) {
-                if (a[0].equals(c.getPackageName()) || HomeApps.HIDDEN.contains(a[0])) continue;
-                list.add(a);
+    private static List<String[]> installedApps(Context c) {
+        synchronized (APPS) {
+            if (launchable == null || appsStale) {
+                appsStale = false;   // cleared before the scan: a package change during it leaves it stale
+                List<String[]> list = new ArrayList<>();
+                for (String[] a : HomeApps.launchable(c)) {
+                    if (a[0].equals(c.getPackageName()) || HomeApps.HIDDEN.contains(a[0])) continue;
+                    list.add(a);
+                }
+                launchable = list;
             }
-            launchable = list;
-            launchableAt = now;
+            return launchable;
         }
-        return launchable;
     }
 }
