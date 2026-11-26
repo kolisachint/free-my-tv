@@ -89,7 +89,7 @@ final class Search {
         final Context app;
         final String text;
         final Callback cb;
-        final Net.Cancel cancel = new Net.Cancel(CONNECT_MS, READ_MS);
+        final Net.Cancel cancel = new Net.Cancel(CONNECT_MS, READ_MS, true);   // direct: IPv4 first (see Net.getDirect)
         final Runnable deadline = this::expire;
         List<AppMatch> apps = new ArrayList<>();
         List<Title> top;            // null until /search/multi answered
