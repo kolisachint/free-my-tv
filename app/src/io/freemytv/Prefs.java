@@ -180,6 +180,9 @@ final class Prefs {
         writePinLocked();
     }
 
+    /** The session could not be written to remote-keys.txt: this process keeps it anyway (else the PIN is asked again). */
+    private static volatile boolean sessionUnsaved;
+
     /** The lock screen is up again (also after a screensaver, a boot or a restart: the file is the truth). */
     static void endSession() {
         // Also a session left in the file by a home process the system killed meanwhile (this one never started it).
@@ -202,7 +205,7 @@ final class Prefs {
         synchronized (keyApps) {
             keyApp(KEYS[0]);
             // Ended by another process meanwhile (the screensaver runs in the main process on Android 11 and 12): the file decides.
-            if (keysSession != sessionOwn) sessionOwn = 0;
+            if (!sessionUnsaved && keysSession != sessionOwn) sessionOwn = 0;
             return sessionOwn != 0;
         }
     }
@@ -405,7 +408,9 @@ final class Prefs {
             StringBuilder sb = new StringBuilder();
             for (int key : KEYS) sb.append(key).append('=').append(keyApp(key)).append('\n');
             appendPin(sb);
-            return writeKeys(sb.toString());
+            boolean ok = writeKeys(sb.toString());
+            sessionUnsaved = !ok && sessionOwn != 0;
+            return ok;
         }
     }
 

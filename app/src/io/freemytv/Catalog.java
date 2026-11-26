@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicReference;
 final class Catalog {
     private static final long EVERY = 24 * 3600_000L, RETRY = 10 * 60_000L;
     private static final int MAX = 15, CANDIDATES = 40, CHUNK = 8, CACHE_VERSION = 1;
-    private static final String CINEMETA = "https://v3-cinemeta.strem.io/catalog/";
+    static final String CINEMETA = "https://v3-cinemeta.strem.io/catalog/";
     /** config.properties local_languages ("hi,mr"): TMDB's original-language codes, as TMDB's OR list ("hi|mr"). */
     static final String LOCAL = Config.LOCAL_LANGUAGES.trim().toLowerCase(java.util.Locale.ROOT)
             .replaceAll("[^a-z,|]", "").replace(',', '|').replaceAll("\\|+", "|").replaceAll("^\\||\\|$", "");
@@ -98,6 +98,14 @@ final class Catalog {
     List<Title> movies() { return movies; }
 
     List<Title> shows() { return shows; }
+
+    /** Every title in memory here (the rows and the titles looked up or remembered): what search matches offline. */
+    List<Title> known() {
+        List<Title> out = new ArrayList<>(movies);
+        out.addAll(shows);
+        synchronized (looked) { out.addAll(looked.values()); }
+        return out;
+    }
 
     String error() { return error; }
 

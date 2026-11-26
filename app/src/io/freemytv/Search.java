@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,14 +20,17 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Search: TMDB's /search/multi (movies and shows, en-US, your region, no adult titles) plus the apps on the TV whose
- * name matches. The caller debounces (~250 ms after the last key) or searches at once (Enter).
+ * Search: the titles on the TV already in memory (instant, no network), TMDB's /search/multi and Stremio's Cinemeta
+ * search (both at once), plus the apps on the TV whose name matches. The caller debounces (~250 ms after the last key)
+ * or searches at once (Enter).
  *
- * Text first: the titles go out as summaries the moment /search/multi answers; then each one's ways to watch arrives
- * in parallel and is merged into the same list, one answer per arrival (the last one is final, partial false). The
- * work runs on POOL, its own 3 threads (never Work.io, so the home's rows and recs can't starve it); nothing on POOL
- * waits for another POOL job. A query has one deadline (DEADLINE_MS, on the main thread): when it passes, what is
- * there is answered as final and the requests in flight are cut. A newer query() or cancel() cuts the one running.
+ * Text first: the apps and the titles on the TV answer at once, then each network source merges into the same list as
+ * it arrives (one answer per arrival). Then each title's ways to watch arrive in parallel, one answer each; the last one
+ * is final (partial false). A Cinemeta-only title first gets its TMDB id (/find by IMDb id). If TMDB fails, the Cinemeta
+ * titles still show with their pictures. The work runs on POOL, its own 3 threads (never Work.io, so the home's rows and
+ * recs can't starve it); nothing on POOL waits for another POOL job. A query has one deadline (DEADLINE_MS, on the main
+ * thread): when it passes, what is there is answered as final and the requests in flight are cut. A newer query() or
+ * cancel() cuts the one running.
  *
  * Caches (memory only): the last 20 /search/multi answers by query, the last 60 detailed titles by kind:id. The
  * installed apps are read on POOL (warm on open, again after a package change), never on the main thread.
@@ -48,7 +53,7 @@ final class Search {
         List<Title> titles = new ArrayList<>();     // at most 10, best first
         List<AppMatch> apps = new ArrayList<>();    // best first
         boolean partial;                            // more is coming for this query (the ways to watch); a final Result follows
-        boolean failed;                             // the network or TMDB failed (titles is empty then)
+        boolean failed;                             // TMDB and Cinemeta both failed and the TV has no title for it (titles is empty then)
     }
 
     interface Callback { void onResult(Result result); }
@@ -59,6 +64,8 @@ final class Search {
     /** A whole query, from the keys to the final answer. */
     private static final long DEADLINE_MS = 15_000L;
     private static final int MIN_NOW = 2, MIN_TYPED = 3;
+    /** A network source: still waiting, answered, or failed (the request errored, or the deadline passed first). */
+    private static final int PENDING = 0, OK = 1, FAILED = 2;
 
     /** Search's own 3 daemon threads at the default priority (not background). */
     private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(3, 3, 20, TimeUnit.SECONDS,
@@ -84,6 +91,28 @@ final class Search {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Title> e) { return size() > DETAIL_CACHE; }
     };
 
+    /** A title from one source, as the merge sees it. `t` becomes its detailed copy when the details arrive. */
+    private static final class Hit {
+        static final int TMDB = 0, LOCAL = 1, CINEMETA = 2;   // the order of the sources within a score band
+        Title t;
+        final int score, source, order;   // score: Fuzzy (0 = no match); order: its place in its own source
+
+        Hit(Title t, int score, int source, int order) {
+            this.t = t;
+            this.score = score;
+            this.source = source;
+            this.order = order;
+        }
+    }
+
+    /** Matches first, then the score bands (300 apart, the higher first), then the source, then the source's own order. */
+    private static final Comparator<Hit> BEST = (a, b) -> {
+        if ((a.score > 0) != (b.score > 0)) return a.score > 0 ? -1 : 1;
+        if (band(a.score) != band(b.score)) return band(b.score) - band(a.score);
+        if (a.source != b.source) return a.source - b.source;
+        return a.order - b.order;
+    };
+
     /** One query: its state changes under its own lock (POOL threads and the deadline on the main thread meet here). */
     private static final class Run {
         final Context app;
@@ -92,9 +121,11 @@ final class Search {
         final Net.Cancel cancel = new Net.Cancel(CONNECT_MS, READ_MS, true);   // direct: IPv4 first (see Net.getDirect)
         final Runnable deadline = this::expire;
         List<AppMatch> apps = new ArrayList<>();
-        List<Title> top;            // null until /search/multi answered
-        int left;                   // details still to come
-        boolean failed, done;
+        final List<Hit> hits = new ArrayList<>();   // every source's titles so far (merge() picks the list)
+        List<Title> top = new ArrayList<>();        // the merged list, as the last answer showed it
+        int tmdb = PENDING, cinemeta = PENDING;
+        int left;                                   // jobs still to come: the two sources, then each title's details
+        boolean done;
 
         Run(Context app, String text, Callback cb) {
             this.app = app;
@@ -109,13 +140,38 @@ final class Search {
                 done = true;
                 Work.MAIN.removeCallbacks(deadline);
             }
+            merge();
             Result r = new Result();
             r.query = text;
             r.apps = new ArrayList<>(apps);
-            r.titles = top == null ? new ArrayList<>() : new ArrayList<>(top);
+            r.titles = new ArrayList<>(top);
             r.partial = !last;
-            r.failed = failed;
+            r.failed = tmdb == FAILED && cinemeta == FAILED && top.isEmpty();
             Work.MAIN.post(() -> { if (running == this) cb.onResult(r); });
+        }
+
+        /**
+         * The titles of every source, best first, a title once (one with the same IMDb id, TMDB id, or name and year;
+         * the detailed copy wins), at most MAX_TITLES (lock held).
+         */
+        void merge() {
+            List<Hit> sorted = new ArrayList<>(hits);
+            Collections.sort(sorted, BEST);
+            Map<String, Integer> at = new HashMap<>();
+            List<Title> out = new ArrayList<>();
+            for (Hit h : sorted) {
+                List<String> keys = keys(h.t);
+                Integer slot = null;
+                for (String k : keys) if (slot == null) slot = at.get(k);
+                if (slot == null) {
+                    slot = out.size();
+                    out.add(h.t);
+                } else if (h.t.detailed && !out.get(slot).detailed) {
+                    out.set(slot, h.t);
+                }
+                for (String k : keys) at.put(k, slot);
+            }
+            top = out.size() > MAX_TITLES ? new ArrayList<>(out.subList(0, MAX_TITLES)) : out;
         }
 
         /** The deadline (main thread): the requests are cut, and what is there is the answer. */
@@ -123,7 +179,9 @@ final class Search {
             synchronized (this) {
                 if (done) return;
                 cancel.cancel();
-                failed = top == null;
+                if (tmdb == PENDING) tmdb = FAILED;
+                if (cinemeta == PENDING) cinemeta = FAILED;
+                left = 0;
                 give(true);
             }
         }
@@ -132,7 +190,7 @@ final class Search {
     /**
      * Runs the search on POOL and calls `cb` on the main thread with the answers, unless a newer query() or cancel()
      * came first (then never). `now` (Enter, voice, the chips) searches from 2 letters; typing waits for 3. Shorter
-     * queries, or no TMDB key, answer at once with the app matches only.
+     * queries answer at once with the app matches only.
      */
     static void query(Context c, String q, boolean now, Callback cb) {
         final String text = q == null ? "" : q.trim();
@@ -152,54 +210,134 @@ final class Search {
         old.cancel.cancel();
     }
 
-    /** POOL: the apps, then /search/multi, then the details (each on its own POOL job). */
+    /**
+     * POOL: the apps and the titles on the TV (answered at once), then TMDB and Cinemeta (each on its own POOL job, and
+     * each title's details after its source answers).
+     */
     private static void search(Run run, boolean now) {
         try {
             List<AppMatch> apps = apps(run.app, run.text);
+            boolean net = run.text.length() >= (now ? MIN_NOW : MIN_TYPED);
+            List<Hit> local = net ? localHits(run.app, run.text) : new ArrayList<>();
             synchronized (run) {
+                if (run.done) return;
                 run.apps = apps;
-                if (run.text.length() < (now ? MIN_NOW : MIN_TYPED) || !Tmdb.hasKey()) {
-                    run.failed = !Tmdb.hasKey() && run.text.length() >= MIN_TYPED;
+                run.hits.addAll(local);
+                if (!net) {
                     run.give(true);
                     return;
                 }
+                // Without a TMDB key TMDB is failed from the start; Cinemeta needs no key and still answers.
+                run.left = Tmdb.hasKey() ? 2 : 1;
+                if (!Tmdb.hasKey()) run.tmdb = FAILED;
+                run.give(false);   // the apps and the titles on the TV: on screen now
+                if (Tmdb.hasKey()) POOL.execute(() -> tmdbSource(run));
+                POOL.execute(() -> cinemetaSource(run));
             }
-            List<Title> top = rank(run.text, multi(run.text, run.cancel));
-            synchronized (run) {
-                run.top = top;
-                run.left = top.size();
-                run.give(top.isEmpty());   // text first: the summaries are on screen now
-            }
-            for (int i = 0; i < top.size(); i++) {
-                final int slot = i;
-                final Title summary = top.get(i);
-                POOL.execute(() -> detailed(run, slot, summary));
-            }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             if (run.cancel.isCancelled()) return;
             AppLog.w("search '" + run.text.length() + " letters' failed: " + e);
             synchronized (run) {
-                run.failed = true;
+                if (run.done) return;
+                run.tmdb = run.cinemeta = FAILED;
+                run.left = 0;
                 run.give(true);
             }
         }
     }
 
-    /** POOL: one title's ways to watch, then its slot in the list and a new answer (the last one is final). */
-    private static void detailed(Run run, int slot, Title summary) {
-        Title d = null;
+    /** POOL: TMDB's /search/multi, then one details job per title. */
+    private static void tmdbSource(Run run) {
+        List<Hit> found = null;
         try {
-            if (!run.cancel.isCancelled()) d = detail(run.app, summary, run.cancel);
-        } catch (Exception e) {
-            if (!run.cancel.isCancelled()) AppLog.w("search: details " + summary.tmdbId + ": " + e.getMessage());
+            found = tmdbHits(run.text, multi(run.text, run.cancel));
+        } catch (Throwable e) {
+            if (!run.cancel.isCancelled()) AppLog.w("search: TMDB: " + e);
         }
-        if (d != null) Catalog.get(run.app).remember(d);
         synchronized (run) {
             if (run.done) return;
-            if (d != null) run.top.set(slot, d);
+            run.left--;
+            run.tmdb = found == null ? FAILED : OK;
+            if (found != null) {
+                for (Hit h : found) {
+                    run.hits.add(h);
+                    run.left++;
+                    POOL.execute(() -> detailed(run, h));
+                }
+            }
+            run.give(run.left == 0);
+        }
+    }
+
+    /** POOL: Cinemeta's movies and shows matching the text (the first MAX_TITLES), then one details job per title. */
+    private static void cinemetaSource(Run run) {
+        List<Hit> found = new ArrayList<>();
+        int errors = 0;
+        for (boolean movie : new boolean[] {true, false}) {
+            try {
+                found.addAll(cinemeta(run.app, run.text, movie, run.cancel));
+            } catch (Throwable e) {
+                errors++;
+                if (!run.cancel.isCancelled()) AppLog.w("search: Cinemeta: " + e);
+            }
+        }
+        Collections.sort(found, BEST);
+        if (found.size() > MAX_TITLES) found = new ArrayList<>(found.subList(0, MAX_TITLES));
+        synchronized (run) {
+            if (run.done) return;
+            run.left--;
+            run.cinemeta = errors < 2 ? OK : FAILED;
+            for (Hit h : found) {
+                run.hits.add(h);
+                run.left++;
+                POOL.execute(() -> detailed(run, h));
+            }
+            run.give(run.left == 0);
+        }
+    }
+
+    /**
+     * POOL: one title's details (a Cinemeta-only title gets its TMDB id first), then its place in the list and a new
+     * answer. A title TMDB can't resolve, or whose details fail, stays as it was (its Cinemeta picture, no ways to watch).
+     */
+    private static void detailed(Run run, Hit hit) {
+        Title out = null;
+        boolean tmdbUp;
+        synchronized (run) { tmdbUp = run.tmdb != FAILED; }
+        try {
+            if (!run.cancel.isCancelled()) {
+                out = hit.t.tmdbId != 0 ? hit.t : tmdbUp && Tmdb.hasKey() ? resolve(hit.t, run.cancel) : null;
+                if (out != null) out = detail(run.app, out, run.cancel);
+                if (out != null && out.detailed) Catalog.get(run.app).remember(out);
+            }
+        } catch (Throwable e) {
+            if (!run.cancel.isCancelled()) AppLog.w("search: details " + hit.t.key() + ": " + e.getMessage());
+        }
+        synchronized (run) {
+            if (run.done) return;
+            if (out != null) hit.t = out;
             run.left--;
             run.give(run.left == 0);
         }
+    }
+
+    /**
+     * The titles on the TV already in memory that match the text (no network): the home rows, the titles looked up or
+     * remembered, the details cache. Their installed flags are read again for the matches only.
+     */
+    private static List<Hit> localHits(Context c, String text) {
+        List<Title> all = Catalog.get(c).known();
+        synchronized (DETAILS) { all.addAll(DETAILS.values()); }
+        List<Hit> out = new ArrayList<>();
+        for (Title t : all) {
+            int s = Fuzzy.score(text, t.title);
+            if (s <= 0) continue;
+            Title m = t.copy();
+            Tmdb.refreshInstalled(c, m);
+            m.stremio = !m.imdbId.isEmpty() && Services.stremioInstalled(c);
+            out.add(new Hit(m, s, Hit.LOCAL, out.size()));
+        }
+        return out;
     }
 
     /**
@@ -225,33 +363,86 @@ final class Search {
         return resp;
     }
 
-    /** The ranked summaries (best first, at most 10) from a /search/multi answer. */
-    private static List<Title> rank(String text, JSONObject resp) throws Exception {
+    /** TMDB's matches as hits: movies and shows with a picture, in TMDB's order within a score band, at most 10. */
+    private static List<Hit> tmdbHits(String text, JSONObject resp) throws Exception {
         JSONArray found = resp.getJSONArray("results");
-        final List<Title> list = new ArrayList<>();
-        final List<Integer> scores = new ArrayList<>();
+        List<Hit> out = new ArrayList<>();
         for (int i = 0; i < found.length(); i++) {
             JSONObject o = found.getJSONObject(i);
             String type = o.optString("media_type");
             if (!type.equals("movie") && !type.equals("tv")) continue;
             Title t = Tmdb.summary(o, type);
             if (t.tmdbId == 0 || t.title.isEmpty() || t.backdropPath.isEmpty() && t.posterPath.isEmpty()) continue;
-            list.add(t);
-            scores.add(Fuzzy.score(text, t.title, o.optString(type.equals("movie") ? "original_title" : "original_name")));
+            out.add(new Hit(t, Fuzzy.score(text, t.title, o.optString(type.equals("movie") ? "original_title" : "original_name")),
+                    Hit.TMDB, i));
         }
-        // Best first: titles that match the words, in TMDB's own (popularity) order within the same score band; the
-        // rest (TMDB matched something we don't, like a translated name) after them.
-        List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < list.size(); i++) order.add(i);
-        Collections.sort(order, (a, b) -> {
-            int sa = scores.get(a), sb = scores.get(b);
-            if (sa > 0 != sb > 0) return sa > 0 ? -1 : 1;
-            if (sa > 0 && sb > 0 && band(sa) != band(sb)) return band(sb) - band(sa);
-            return a - b;   // stable: TMDB's order
-        });
-        final List<Title> top = new ArrayList<>();
-        for (int i : order) if (top.size() < MAX_TITLES) top.add(list.get(i));
-        return top;
+        Collections.sort(out, BEST);
+        return out.size() > MAX_TITLES ? new ArrayList<>(out.subList(0, MAX_TITLES)) : out;
+    }
+
+    /**
+     * Cinemeta's search for movies or shows (no key): name, year, IMDb id, poster, background (or the poster), IMDb rating,
+     * genres and description. The address takes the words with %20 (not "+"). Throws when it can't answer.
+     */
+    private static List<Hit> cinemeta(Context c, String text, boolean movie, Net.Cancel cancel) throws Exception {
+        String url = Catalog.CINEMETA + (movie ? "movie" : "series") + "/top/search="
+                + URLEncoder.encode(text, "UTF-8").replace("+", "%20") + ".json";
+        JSONArray metas = new JSONObject(Net.get(url, "Cinemeta", cancel)).getJSONArray("metas");
+        boolean stremio = Services.stremioInstalled(c);
+        List<Hit> out = new ArrayList<>();
+        for (int i = 0; i < metas.length(); i++) {
+            JSONObject m = metas.optJSONObject(i);
+            if (m == null) continue;
+            String imdb = m.optString("imdb_id", m.optString("id"));
+            String name = m.optString("name");
+            if (!imdb.startsWith("tt") || name.isEmpty()) continue;
+            Title t = new Title();
+            t.kind = movie ? "movie" : "tv";
+            t.imdbId = imdb;
+            t.title = name;
+            String year = m.optString("releaseInfo");
+            t.year = Tmdb.year(year.isEmpty() ? m.optString("year") : year);
+            t.overview = m.optString("description");
+            t.posterPath = m.optString("poster");
+            t.backdropPath = m.optString("background");
+            if (t.backdropPath.isEmpty()) t.backdropPath = t.posterPath;
+            double rating = Catalog.parseDouble(m.optString("imdbRating"));
+            if (rating > 0) {
+                t.rating = rating;
+                t.imdbRating = true;
+            }
+            JSONArray genres = m.optJSONArray("genres");
+            for (int g = 0; genres != null && g < genres.length() && t.genres.size() < 2; g++) t.genres.add(genres.optString(g));
+            t.stremio = stremio;
+            out.add(new Hit(t, Fuzzy.score(text, name), Hit.CINEMETA, i));
+        }
+        return out;
+    }
+
+    /**
+     * A Cinemeta title's TMDB summary, found by its IMDb id (/find). Null when TMDB has no such title. Where TMDB has no
+     * picture, the Cinemeta one stays.
+     */
+    private static Title resolve(Title t, Net.Cancel cancel) throws Exception {
+        JSONObject r = Tmdb.get("/find/" + t.imdbId + "?external_source=imdb_id&language=" + Tmdb.LANG, cancel);
+        JSONArray list = r.optJSONArray(t.isMovie() ? "movie_results" : "tv_results");
+        if (list == null || list.length() == 0) return null;
+        Title s = Tmdb.summary(list.getJSONObject(0), t.kind);
+        if (s.tmdbId == 0) return null;
+        s.imdbId = t.imdbId;
+        s.stremio = t.stremio;
+        if (s.backdropPath.isEmpty()) s.backdropPath = t.backdropPath;
+        if (s.posterPath.isEmpty()) s.posterPath = t.posterPath;
+        return s;
+    }
+
+    /** What makes two titles the same: their IMDb id, their TMDB id, or their kind, name and year. */
+    private static List<String> keys(Title t) {
+        List<String> k = new ArrayList<>();
+        if (!t.imdbId.isEmpty()) k.add("imdb:" + t.imdbId);
+        if (t.tmdbId != 0) k.add("tmdb:" + t.key());
+        if (t.year > 0) k.add("name:" + t.kind + ":" + Fuzzy.norm(t.title) + ":" + t.year);
+        return k;
     }
 
     /**
@@ -276,7 +467,7 @@ final class Search {
         return n;
     }
 
-    /** Scores within 300 of each other count as the same band (so popularity order breaks the tie). */
+    /** Scores within 300 of each other count as the same band (so the source and its order break the tie). */
     private static int band(int score) {
         return score / 300;
     }
@@ -290,8 +481,13 @@ final class Search {
     /** Reads the installed apps on POOL (on open), so the first letters typed answer from the list in memory. */
     static void warm(Context c) {
         final Context app = c.getApplicationContext();
-        forgetApps();
-        POOL.execute(() -> installedApps(app));
+        POOL.execute(() -> {
+            try {
+                installedApps(app);
+            } catch (Throwable e) {
+                AppLog.w("search: apps: " + e);
+            }
+        });
     }
 
     /** The package list changed: the next search (or warm) reads it again. Any thread. */

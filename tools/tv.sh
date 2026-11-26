@@ -1,6 +1,6 @@
 # Drive an Android TV over ADB while testing: source it, then send keys and take screenshots.
 #
-#   TV=192.168.1.7 . tools/tv.sh       # TV defaults to 192.168.1.7 (port 5555)
+#   TV=192.168.1.9 . tools/tv.sh       # TV defaults to 192.168.1.9 (port 5555)
 #   tv_up                              # connect (wakes a TV that dropped off in standby)
 #   k DPAD_DOWN DPAD_CENTER            # key events, 0.7 s apart
 #   s home 3                           # wait 3 s, screenshot to /tmp/t_home.png and a small /tmp/t_homes.png
@@ -8,7 +8,7 @@
 #   tv_playing com.netflix.ninja       # media session state + title (DRM apps screenshot black: use this)
 #   tv_top                             # the activity on screen
 #   tv_perf                            # frame times and memory of the home screen (reset first: tv_perf reset)
-TV="${TV:-192.168.1.7}"
+TV="${TV:-192.168.1.9}"
 ADB="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb -s $TV:5555"
 tv_up(){ nc -z -G 3 "$TV" 5555 && ${ADB%% -s*} connect "$TV:5555" >/dev/null; $ADB get-state; }
 k(){ for x in "$@"; do $ADB shell input keyevent "$x"; sleep 0.7; done; }

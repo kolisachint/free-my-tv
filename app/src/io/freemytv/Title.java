@@ -60,8 +60,8 @@ final class Title {
 
     boolean isMovie() { return "movie".equals(kind); }
 
-    /** "movie:603" / "tv:1396": movies and shows are numbered separately on TMDB. */
-    String key() { return kind + ":" + tmdbId; }
+    /** "movie:603" / "tv:1396": movies and shows are numbered separately on TMDB. A title with no TMDB id yet: "movie:tt123". */
+    String key() { return kind + ":" + (tmdbId != 0 ? String.valueOf(tmdbId) : imdbId); }
 
     /** Stremio's name for the kind: "movie" or "series". */
     String stremioKind() { return isMovie() ? "movie" : "series"; }

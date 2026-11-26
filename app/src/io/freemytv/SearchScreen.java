@@ -454,16 +454,23 @@ final class SearchScreen {
         want(t, on);
     }
 
-    /** While the network answers for a query that extends the last one: the last results narrowed by title, at once. */
+    /**
+     * While the network answers: the last results narrowed by title, at once, when the query extends the last one. Any other
+     * change (backspace, an empty match) clears the tiles, so none from an older query sit under the new text.
+     */
     private void showFiltered() {
         String q = query.trim();
-        if (lastResult == null || q.equals(lastAsked) || !q.startsWith(lastAsked)) return;
+        if (lastResult == null || !q.startsWith(lastAsked)) {
+            layoutResults(null);
+            return;
+        }
+        if (q.equals(lastAsked)) return;
         Search.Result f = new Search.Result();
         f.query = q;
         f.partial = true;
         for (Title t : lastResult.titles) if (Fuzzy.score(q, t.title) > 0) f.titles.add(t);
         for (Search.AppMatch a : lastResult.apps) if (Fuzzy.score(q, a.label) > 0) f.apps.add(a);
-        if (!f.titles.isEmpty() || !f.apps.isEmpty()) layoutResults(f);
+        layoutResults(f.titles.isEmpty() && f.apps.isEmpty() ? null : f);
     }
 
     private void makeTitle(Tile t, Title title, boolean best) {
