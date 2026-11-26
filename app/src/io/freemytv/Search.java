@@ -368,19 +368,31 @@ final class Search {
 
     /**
      * The titles on the TV already in memory that match the text (no network): the home rows, the titles looked up or
-     * remembered, the details cache. Their installed flags are read again for the matches only.
+     * remembered, the details cache. Their installed flags are read again for the matches only. Their own order: the
+     * better match, then the higher rating (the details cache keeps whatever was searched before: "interstell" puts
+     * Interstellar before a cartoon seen in an older search).
      */
     private static List<Hit> localHits(Context c, String text) {
         List<Title> all = Catalog.get(c).known();
         synchronized (DETAILS) { all.addAll(DETAILS.values()); }
-        List<Hit> out = new ArrayList<>();
+        List<Title> found = new ArrayList<>();
+        final java.util.Map<Title, Integer> scores = new java.util.IdentityHashMap<>();
         for (Title t : all) {
             int s = Fuzzy.score(text, t.title);
             if (s <= 0) continue;
+            found.add(t);
+            scores.put(t, s);
+        }
+        Collections.sort(found, (a, b) -> {
+            int sa = scores.get(a), sb = scores.get(b);
+            return sa != sb ? sb - sa : Double.compare(b.rating, a.rating);
+        });
+        List<Hit> out = new ArrayList<>();
+        for (Title t : found) {
             Title m = t.copy();
             Tmdb.refreshInstalled(c, m);
             m.stremio = !m.imdbId.isEmpty() && Services.stremioInstalled(c);
-            out.add(new Hit(m, s, Hit.LOCAL, out.size()));
+            out.add(new Hit(m, scores.get(t), Hit.LOCAL, out.size()));
         }
         return out;
     }
