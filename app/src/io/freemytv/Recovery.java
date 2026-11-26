@@ -23,6 +23,10 @@ public class Recovery extends ContentProvider {
         int caller = Binder.getCallingUid() % 100_000;   // UserHandle.getAppId: the same for every TV profile
         if (caller != SHELL_UID && caller != 0) throw new SecurityException("only adb");
         Bundle out = new Bundle();
+        if (Prefs.context() == null) {   // a call that woke the process can come before App.onCreate read the settings
+            out.putString("result", "Starting, try again in a second.");
+            return out;
+        }
         if ("remove_pin".equals(method)) {
             Prefs.setPin("");
             AppLog.w("home PIN removed from adb");
