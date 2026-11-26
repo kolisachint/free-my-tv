@@ -1864,6 +1864,11 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             }
             return false;
         }
+        if (search.open && !details.visible() && !sheetOpen && search.takesEnter()
+                && (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            if (down && e.getRepeatCount() == 0) search.submit();   // typing: Enter searches now (on the results, it opens one)
+            return true;
+        }
         if (search.open && !details.visible() && !sheetOpen && down && typed(e)) return true;
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -1925,7 +1930,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         if (code == KeyEvent.KEYCODE_SPACE) u = ' ';
         if (u == 0 || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER) return false;
         char ch = Character.toLowerCase((char) u);
-        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ' ') {
+        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ' ' || "'-:.&".indexOf(ch) >= 0) {
             search.type(String.valueOf(ch));
             return true;
         }
@@ -2307,6 +2312,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     private void appsChanged() {
         appsStale = true;
+        Search.forgetApps();
         if (running) reloadSoon();
     }
 

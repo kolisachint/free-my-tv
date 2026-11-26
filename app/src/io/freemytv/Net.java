@@ -28,10 +28,18 @@ final class Net {
         }
     }
 
-    /** Stops the requests made with it: the ones open are cut, later ones throw at once. */
+    /** Stops the requests made with it: the ones open are cut, later ones throw at once. Carries its own timeouts. */
     static final class Cancel {
         private final List<HttpURLConnection> open = new ArrayList<>();
         private volatile boolean cancelled;
+        final int connectMs, readMs;
+
+        Cancel() { this(8000, 15000); }
+
+        Cancel(int connectMs, int readMs) {
+            this.connectMs = connectMs;
+            this.readMs = readMs;
+        }
 
         boolean isCancelled() { return cancelled; }
 
@@ -110,8 +118,8 @@ final class Net {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             if (cancel != null) cancel.add(c);
             try {
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(15000);
+                c.setConnectTimeout(cancel != null ? cancel.connectMs : 8000);
+                c.setReadTimeout(cancel != null ? cancel.readMs : 15000);
                 c.setInstanceFollowRedirects(false);   // http -> https redirects are not followed by default: do it here
                 c.setRequestProperty("Accept-Encoding", "gzip");
                 c.setRequestProperty("Accept", "application/json, image/*");

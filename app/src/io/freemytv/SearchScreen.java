@@ -16,8 +16,8 @@ import java.util.List;
 /**
  * The search screen (the mock's search.js): the query field and a mic chip on top, an on-screen keyboard on the left and
  * the results on the right as a vertical list of large tiles (the first is the "Best match"; apps are compact tiles at the
- * end). Live results from 3 letters with a 300 ms pause (Search.query, the one before cancelled). Before typing: your last
- * 5 searches and what is trending.
+ * end). Live results from 3 letters after a 250 ms pause; Enter (the keyboard's Search key, or the hardware Enter) searches
+ * now, from 2 letters. Before typing: your last 5 searches and what is trending.
  */
 final class SearchScreen {
     private static final int FIELD = 0, KEYS = 1, RESULTS = 2;
@@ -29,7 +29,7 @@ final class SearchScreen {
      * bottom centre: the field lands at y 268, the last key row ends at 893.
      */
     private static final float VOICE_SCALE = 0.78f;
-    private static final long DEBOUNCE_MS = 300;
+    private static final long DEBOUNCE_MS = 250;
     /** How lit the first result is while the keyboard has the focus (1 = focused). */
     private static final float DEFAULT_FOCUS = 0.55f;
 
@@ -74,6 +74,10 @@ final class SearchScreen {
     private int mode = MODE_IDLE;
     private int state = IDLE;
     private boolean hasLast, focusFirst;
+    // sent: the query came from Enter, voice or a chip (2 letters are searched). lastAsked/lastResult: the last answer shown.
+    private boolean sent;
+    private String lastAsked = "";
+    private Search.Result lastResult;
     private final List<Key> keys = new ArrayList<>();
     private final List<Label> labels = new ArrayList<>();
     private final List<List<Chip>> chipRows = new ArrayList<>();
@@ -88,9 +92,9 @@ final class SearchScreen {
             home.handler().postDelayed(this, 530);
         }
     };
-    private final Runnable run = this::runQuery;
+    private final Runnable run = () -> runQuery(false);
     private List<String> trending = new ArrayList<>();
-    private String notice = "", counter = "";
+    private String counter = "";
     // Voice: live = the in-process recognizer is on (the field shows what it hears; the query is not touched until it
     // answers, so Back puts everything as it was), ready = its microphone is open. `status` is the line under the field.
     private boolean live, ready;
@@ -115,6 +119,7 @@ final class SearchScreen {
         keys.add(new Key(Ui.tr("Space").toUpperCase(Ui.locale()), " ", 6, 0, 2));
         keys.add(new Key(Ui.tr("Delete").toUpperCase(Ui.locale()), "del", 6, 2, 2));
         keys.add(new Key(Ui.tr("Clear").toUpperCase(Ui.locale()), "clear", 6, 4, 2));
+        keys.add(new Key(Ui.tr("Search").toUpperCase(Ui.locale()), "go", 7, 0, 6));
         placeholder = Ui.tr("Search movies, shows and apps");
         micLabel = Ui.tr("Mic");
         stopLabel = Ui.tr("Stop");
@@ -136,11 +141,13 @@ final class SearchScreen {
         query = "";
         shown = "";
         state = IDLE;
-        hasLast = focusFirst = false;
+        hasLast = focusFirst = sent = false;
+        lastAsked = "";
+        lastResult = null;
         area = KEYS;
         kr = kc = 0;
         resRow = resIdx = 0;
-        notice = status = "";
+        status = "";
         live = ready = false;
         anim.target = 1;
         home.handler().removeCallbacks(blink);
@@ -191,6 +198,19 @@ final class SearchScreen {
 
     boolean hasQuery() { return !query.isEmpty(); }
 
+    /** The keyboard has the focus (not the results): hardware Enter searches now, instead of opening a result. */
+    boolean takesEnter() { return area != RESULTS; }
+
+    /**
+     * Enter (the keyboard's Search key, or the hardware Enter while typing): searches now, from 2 letters, with no pause,
+     * and puts the focus on the first result when it arrives.
+     */
+    void submit() {
+        if (query.trim().isEmpty()) return;
+        focusFirst = true;
+        setQuery(query, true);
+    }
+
     /** Voice result: fills the query, searches now and puts the focus on the first result when it arrives. */
     void voice(String text) {
         focusFirst = true;
@@ -204,7 +224,7 @@ final class SearchScreen {
      */
     void listening() {
         if (open) anim.snap(1);
-        notice = status = "";
+        status = "";
     }
 
     /** The in-process recognizer started: the field says "Listening…" and the chip says "Stop" (the mic is not open yet). */
@@ -212,7 +232,7 @@ final class SearchScreen {
         live = true;
         ready = false;
         partial = "";
-        notice = status = "";
+        status = "";
         home.wake();
     }
 
@@ -256,38 +276,50 @@ final class SearchScreen {
         home.wake();
     }
 
-    /** The one way the query changes (keys, hardware keyboard, voice, chips): schedules the search (now, or after 300 ms). */
+    /**
+     * The one way the query changes (keys, hardware keyboard, voice, chips): schedules the search (now, or after 250 ms).
+     * `now` (Enter, voice, a chip) searches at once.
+     */
     private void setQuery(String text, boolean now) {
         query = text.length() > 40 ? text.substring(0, 40) : text;
         shown = Fx.fit(query, fx.sq, 1040);
+        sent = now;
+        if (!now) focusFirst = false;   // typing on after Enter: the focus stays where the person is
         home.handler().removeCallbacks(run);
         // 3+ letters search the network; 1-2 letters match only apps on the TV (Search.query answers
         // those without touching /search/multi).
         if (query.trim().length() >= 1) {
             state = LOADING;
-            notice = status = "";
+            status = "";
             if (!hasLast) layoutResults(null);   // nothing to keep on screen: show "Searching\u2026"
-            if (now) runQuery(); else home.handler().postDelayed(run, DEBOUNCE_MS);
+            else showFiltered();                 // the last results, narrowed by title, while the network answers
+            if (now) runQuery(true); else home.handler().postDelayed(run, DEBOUNCE_MS);
         } else {
             state = IDLE;
             hasLast = false;
+            lastResult = null;
             Search.cancel();
-            notice = status = "";
+            status = "";
             layoutResults(null);
         }
         home.wake();
     }
 
-    private void runQuery() {
+    private void runQuery(boolean now) {
         final String asked = query.trim();
         if (asked.length() < 1) return;
         state = LOADING;
-        Search.query(home.context(), asked, result -> {
+        Search.query(home.context(), asked, now, result -> {
             if (!open || !asked.equals(query.trim())) return;
             hasLast = true;
             state = result.partial ? LOADING : DONE;
-            notice = result.failed ? Ui.tr("Can't search right now. Check the internet.") : "";
-            layoutResults(result);
+            if (!result.failed) {
+                lastAsked = asked;
+                lastResult = result;
+            }
+            // The same tiles again (the details arrived): updated where they are, so focus and pictures stay.
+            if (mode == MODE_LIST && sameTiles(result)) refresh(result); else layoutResults(result);
+            if (result.failed && mode == MODE_LIST) status = Ui.tr("No connection for titles. Type a letter to search again.");
             if (!result.partial && !result.failed && asked.length() >= 3 && (!result.titles.isEmpty() || !result.apps.isEmpty())) Prefs.addRecentSearch(asked);
             if (heardAt != 0 && (!result.titles.isEmpty() || !result.apps.isEmpty())) {
                 AppLog.w("voice: first results " + (SystemClock.uptimeMillis() - heardAt) + " ms after the words");
@@ -320,7 +352,7 @@ final class SearchScreen {
         labels.clear();
         chipRows.clear();
         int len = query.trim().length();
-        if (len < 3 && (r == null || (r.titles.isEmpty() && r.apps.isEmpty()))) {
+        if (len < 3 && !sent && (r == null || (r.titles.isEmpty() && r.apps.isEmpty()))) {
             mode = MODE_IDLE;
             float y = 0;
             if (len == 1) {
@@ -343,17 +375,20 @@ final class SearchScreen {
         } else if (r.titles.isEmpty() && r.apps.isEmpty() && r.partial) {
             mode = MODE_EMPTY;
             label(Ui.tr("Searching\u2026"), 0, 2);
+        } else if (r.titles.isEmpty() && r.apps.isEmpty() && r.failed) {
+            mode = MODE_EMPTY;
+            label(Ui.tr("Can't search right now."), 0, 2);
+            note(Ui.tr("Check the internet, then press Enter to try again."), 90);
         } else if (r.titles.isEmpty() && r.apps.isEmpty()) {
             mode = MODE_EMPTY;
             label(Ui.trf("No results for \u2018{q}\u2019.", "q", Fx.fit(query.trim(), fx.sEmpty, 700)), 0, 2);
-            note(notice.isEmpty() ? Ui.tr("Try a shorter word.") : notice, 90);
+            note(Ui.tr("Try a shorter word."), 90);
             label(Ui.tr("Trending"), 190, 0);
             chips(trending, 254);
         } else {
             mode = MODE_LIST;
             float y = 12;
-            List<Object> list = new ArrayList<>();
-            if (r.titles.isEmpty()) list.addAll(r.apps); else { list.addAll(r.titles); list.addAll(r.apps); }
+            List<Object> list = items(r);
             for (int i = 0; i < list.size(); i++) {
                 Tile t = new Tile();
                 Object o = list.get(i);
@@ -371,6 +406,66 @@ final class SearchScreen {
         retarget();
     }
 
+    /** The results as the list shows them: the titles (none when there are none), then the apps. */
+    private static List<Object> items(Search.Result r) {
+        List<Object> list = new ArrayList<>();
+        if (r.titles.isEmpty()) list.addAll(r.apps); else { list.addAll(r.titles); list.addAll(r.apps); }
+        return list;
+    }
+
+    /** A newer answer for the query on screen, with the same tiles in the same order. */
+    private boolean sameTiles(Search.Result r) {
+        List<Object> list = items(r);
+        if (list.size() != tiles.size()) return false;
+        for (int i = 0; i < list.size(); i++) {
+            Tile t = tiles.get(i);
+            Object o = list.get(i);
+            boolean same = o instanceof Title ? t.title != null && t.title.key().equals(((Title) o).key())
+                    : t.app != null && t.app.pkg.equals(((Search.AppMatch) o).pkg);
+            if (!same) return false;
+        }
+        return true;
+    }
+
+    /** The details of the tiles sameTiles matched: filled in where they are. */
+    private void refresh(Search.Result r) {
+        List<Object> list = items(r);
+        for (int i = 0; i < list.size(); i++) {
+            Object o = list.get(i);
+            if (o instanceof Title) updateTitle(tiles.get(i), (Title) o, i == 0);
+        }
+        retarget();
+        home.wake();
+    }
+
+    private void updateTitle(Tile t, Title title, boolean best) {
+        String old = t.url;
+        makeTitle(t, title, best);
+        if (!old.equals(t.url)) reload(t);
+    }
+
+    /** The picture of a tile is dropped and asked for again (when the tile is still wanted). */
+    private void reload(Tile t) {
+        boolean on = t.want;
+        if (t.loading || t.bmp != null) Images.cancel(t);
+        t.bmp = null;
+        t.shader = null;
+        t.loading = t.want = false;
+        want(t, on);
+    }
+
+    /** While the network answers for a query that extends the last one: the last results narrowed by title, at once. */
+    private void showFiltered() {
+        String q = query.trim();
+        if (lastResult == null || q.equals(lastAsked) || !q.startsWith(lastAsked)) return;
+        Search.Result f = new Search.Result();
+        f.query = q;
+        f.partial = true;
+        for (Title t : lastResult.titles) if (Fuzzy.score(q, t.title) > 0) f.titles.add(t);
+        for (Search.AppMatch a : lastResult.apps) if (Fuzzy.score(q, a.label) > 0) f.apps.add(a);
+        if (!f.titles.isEmpty() || !f.apps.isEmpty()) layoutResults(f);
+    }
+
     private void makeTitle(Tile t, Title title, boolean best) {
         t.title = title;
         t.h = TILE_H;
@@ -379,9 +474,11 @@ final class SearchScreen {
         t.name = Fx.fit(title.title, fx.shTitle, 900);
         t.meta = Fx.fit(title.metaLine() + (title.ratingText().isEmpty() ? "" : " \u00B7 " + (title.imdbRating ? "IMDb " : "TMDB ") + title.ratingText()), fx.shMeta, 900);
         t.overview = Fx.layout(title.overview, fx.shOv, 760, 2, Layout.Alignment.ALIGN_NORMAL, 40 - fx.shOv.getFontSpacing());
-        t.url = title.backdropUrl(1280);
+        t.url = title.backdropUrl(780);   // a ~1100 px tile: w780 (w1280 is for the full-screen hero)
         t.gradient = Fx.placeholder(title.title, TILE_W, TILE_H);
         List<String> seen = new ArrayList<>();
+        t.chips.clear();   // a newer answer for the same title brings its ways to watch again
+        t.chipW.clear();
         for (Title.Provider p : title.providers) if (p.installed && Title.Provider.STREAM.equals(p.kind) && !"Stremio".equals(p.name) && !seen.contains(p.name) && seen.size() < 3) seen.add(p.name);
         t.chips.addAll(seen);
         if (title.stremio) t.chips.add("Stremio");
@@ -467,7 +564,7 @@ final class SearchScreen {
                 else if (hasResults()) { area = RESULTS; resRow = 0; resIdx = 0; }
             } else if (dy < 0) {
                 if (kr == 0) area = FIELD; else { kr--; kc = keyAt(kr, k.c).c; }
-            } else if (kr < 6) {
+            } else if (kr < 7) {
                 kr++;
                 kc = keyAt(kr, k.c).c;
             } else if (hasResults()) {
@@ -539,7 +636,8 @@ final class SearchScreen {
             home.startVoice();
         } else if (area == KEYS) {
             Key k = keyAt(kr, kc);
-            if (k != null) type(k.value);
+            if (k == null) return;
+            if (k.value.equals("go")) submit(); else type(k.value);
         } else if (mode == MODE_LIST) {
             if (resRow >= tiles.size()) return;
             Tile t = tiles.get(resRow);
