@@ -48,6 +48,7 @@ public class RemoteKeyService extends AccessibilityService {
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             since = SystemClock.elapsedRealtime();   // the session ends: the next one needs the PIN again
+            Prefs.endSession();   // and the home screen (:home) reads that from remote-keys.txt too
             // Back to the home screen now, so the TV wakes on the PIN screen and not in the app left open.
             if (Prefs.pinLocked() && ownsHome()) performGlobalAction(GLOBAL_ACTION_HOME);
         }

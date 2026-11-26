@@ -28,6 +28,7 @@ public class Screensaver extends DreamService {
 
     @Override public void onDreamingStarted() {
         super.onDreamingStarted();
+        Prefs.endSession();   // waking up gives the lock screen again (the home locks too, see HomeView.lockNow)
         if (view != null) view.start();
     }
 

@@ -180,19 +180,32 @@ final class Prefs {
         writePinLocked();
     }
 
-    /** The lock screen is up again. */
+    /** The lock screen is up again (also after a screensaver, a boot or a restart: the file is the truth). */
     static void endSession() {
         // Also a session left in the file by a home process the system killed meanwhile (this one never started it).
         synchronized (keyApps) {
             keyApp(KEYS[0]);
-            if (sessionOwn == 0 && keysSession == 0) return;
+            if (sessionOwn != 0 || keysSession != 0) {
+                sessionOwn = 0;
+                writePinLocked();
+            }
         }
-        sessionOwn = 0;
-        writePinLocked();
+        Runnable lock = onSessionEnd;
+        if (lock != null) lock.run();
     }
 
+    /** The home screen in this process: locks when the session ends here, not only at its next resume (the screensaver). */
+    static volatile Runnable onSessionEnd;
+
     /** In this process (:home): whether the PIN was entered since the lock screen last showed. */
-    static boolean sessionOwnOpen() { return sessionOwn != 0; }
+    static boolean sessionOwnOpen() {
+        synchronized (keyApps) {
+            keyApp(KEYS[0]);
+            // Ended by another process meanwhile (the screensaver runs in the main process on Android 11 and 12): the file decides.
+            if (keysSession != sessionOwn) sessionOwn = 0;
+            return sessionOwn != 0;
+        }
+    }
 
     /** The home screen's soft click when moving and opening. */
     static boolean sounds() { return sp().getBoolean("sounds", true); }

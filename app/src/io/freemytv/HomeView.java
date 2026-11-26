@@ -259,6 +259,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         launcherApps = (LauncherApps) a.getSystemService(Context.LAUNCHER_APPS_SERVICE);
         if (launcherApps != null) launcherApps.registerCallback(packages, handler);
         setFocusable(true);
+        Prefs.onSessionEnd = () -> post(this::lockNow);
         setContentDescription("Free My TV");
         // Hardware-accelerated canvas: the display list is replayed on the GPU; drawing is only asked for when something moves.
         setLayerType(LAYER_TYPE_NONE, null);
@@ -407,6 +408,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     void destroy() {
         pause();
+        Prefs.onSessionEnd = null;
         search.close();
         details.close(false);
         if (launcherApps != null) launcherApps.unregisterCallback(packages);
@@ -1659,6 +1661,15 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     /** Whether the PIN screen is up (HomeActivity routes every key here while it is). */
     boolean isLocked() { return locked; }
+
+    /** The session ended in this process (the screensaver started): lock now, even if the home never paused. */
+    private void lockNow() {
+        if (locked || !Prefs.hasPin() || voiceAsked) return;
+        locked = true;
+        pinClear();
+        pinError = "";
+        invalidate();
+    }
 
     /** A PIN set or removed in the settings while paused: lock, or unlock right away. */
     private void syncLock() {
