@@ -1833,10 +1833,6 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             holdArmed = false;      // another key while OK is held: no move mode
             handler.removeCallbacks(holdStart);
         }
-        if (search.open && !details.visible() && !sheetOpen && search.hasQuery() && code == KeyEvent.KEYCODE_SEARCH) {
-            if (down && e.getRepeatCount() == 0) search.submit();   // the query on screen: search it now, not the mic
-            return true;
-        }
         if (code == KeyEvent.KEYCODE_SEARCH || code == KeyEvent.KEYCODE_VOICE_ASSIST || code == KeyEvent.KEYCODE_ASSIST) {
             if (down && e.getRepeatCount() == 0 && !sheetOpen && !voiceAsked) {
                 if (details.open) details.close(false);

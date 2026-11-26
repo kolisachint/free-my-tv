@@ -474,7 +474,7 @@ final class SearchScreen {
         t.name = Fx.fit(title.title, fx.shTitle, 900);
         t.meta = Fx.fit(title.metaLine() + (title.ratingText().isEmpty() ? "" : " \u00B7 " + (title.imdbRating ? "IMDb " : "TMDB ") + title.ratingText()), fx.shMeta, 900);
         t.overview = Fx.layout(title.overview, fx.shOv, 760, 2, Layout.Alignment.ALIGN_NORMAL, 40 - fx.shOv.getFontSpacing());
-        t.url = title.backdropUrl(500);   // a tile, not the screen: TMDB's w500 (w1280 was for the home's hero)
+        t.url = title.backdropUrl(780);   // a ~1100 px tile: w780 (w1280 is for the full-screen hero)
         t.gradient = Fx.placeholder(title.title, TILE_W, TILE_H);
         List<String> seen = new ArrayList<>();
         t.chips.clear();   // a newer answer for the same title brings its ways to watch again
