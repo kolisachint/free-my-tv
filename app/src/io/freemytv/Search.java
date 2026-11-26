@@ -122,7 +122,7 @@ final class Search {
         final Context app;
         final String text;
         final Callback cb;
-        final Net.Cancel cancel = new Net.Cancel(CONNECT_MS, READ_MS, true);   // direct: IPv4 first (see Net.getDirect)
+        final Net.Cancel cancel = new Net.Cancel(CONNECT_MS, READ_MS);
         final Runnable deadline = this::expire;
         List<AppMatch> apps = new ArrayList<>();
         final List<Hit> hits = new ArrayList<>();   // every source's titles so far (merge() picks the list)
@@ -407,7 +407,7 @@ final class Search {
             Net.Cancel again;
             synchronized (run) {
                 if (run.done || run.cancel.isCancelled() || run.hasTitles() || left < RETRY_MIN_MS) throw e;
-                again = run.retry = new Net.Cancel(RETRY_CONNECT_MS, (int) left, true);
+                again = run.retry = new Net.Cancel(RETRY_CONNECT_MS, (int) left);
             }
             resp = Tmdb.get(path, again);
         }

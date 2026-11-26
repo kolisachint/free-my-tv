@@ -16,8 +16,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -807,17 +805,8 @@ final class Recs {
     }
 
     private static String watchmode(String path) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL("https://api.watchmode.com/v1" + path + (path.contains("?") ? "&" : "?")
-                + "apiKey=" + URLEncoder.encode(Config.WATCHMODE_KEY.trim(), "UTF-8")).openConnection();
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(10000);
-        try {
-            int code = c.getResponseCode();
-            if (code != 200) throw new IOException("Watchmode returned HTTP " + code);
-            return read(c.getInputStream());
-        } finally {
-            c.disconnect();
-        }
+        return Net.get("https://api.watchmode.com/v1" + path + (path.contains("?") ? "&" : "?")
+                + "apiKey=" + URLEncoder.encode(Config.WATCHMODE_KEY.trim(), "UTF-8"), "Watchmode", new Net.Cancel(8000, 10000));
     }
 
     private JSONObject get(String path) throws IOException, org.json.JSONException {
@@ -825,18 +814,12 @@ final class Recs {
         if (key == null) throw new IOException("no TMDB key");
         boolean bearer = key.startsWith("eyJ");   // read access token (v4) or API key (v3)
         String url = API + path + (bearer ? "" : (path.contains("?") ? "&" : "?") + "api_key=" + URLEncoder.encode(key, "UTF-8"));
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(8000);
-        c.setRequestProperty("Accept", "application/json");
-        if (bearer) c.setRequestProperty("Authorization", "Bearer " + key);
         try {
-            int code = c.getResponseCode();
-            if (code == 401) throw new IOException("TMDB rejected the key");
-            if (code != 200) throw new IOException("TMDB returned HTTP " + code);
-            return new JSONObject(read(c.getInputStream()));
-        } finally {
-            c.disconnect();
+            return new JSONObject(bearer ? Net.get(url, "TMDB", new Net.Cancel(8000, 8000), "Accept", "application/json", "Authorization", "Bearer " + key)
+                    : Net.get(url, "TMDB", new Net.Cancel(8000, 8000), "Accept", "application/json"));
+        } catch (Net.HttpError e) {
+            if (e.code == 401) throw new IOException("TMDB rejected the key");
+            throw e;
         }
     }
 
@@ -852,22 +835,7 @@ final class Recs {
         if (f.exists()) return;
         //noinspection ResultOfMethodCallIgnored
         f.getParentFile().mkdirs();
-        File part = new File(f.getPath() + ".part");
-        HttpURLConnection c = (HttpURLConnection) new URL(IMAGES + p.backdrop).openConnection();
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(20000);
-        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
-            byte[] buffer = new byte[16384];
-            int n;
-            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
-        } catch (IOException e) {
-            //noinspection ResultOfMethodCallIgnored
-            part.delete();
-            throw e;
-        } finally {
-            c.disconnect();
-        }
-        if (!part.renameTo(f)) throw new IOException("couldn't save the image");
+        Net.download(IMAGES + p.backdrop, f, new Net.Cancel(8000, 20000));
         prune(f.getParentFile());
     }
 

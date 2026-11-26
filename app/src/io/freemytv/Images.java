@@ -199,7 +199,7 @@ final class Images {
             synchronized (lock) {   // one download per URL; the other sizes wait, then decode the file
                 if (!f.exists() || f.length() == 0) {
                     if (r.cancelled) return null;
-                    r.net = new Net.Cancel(8000, 15000, r.url.startsWith(Tmdb.IMAGES));   // TMDB's: direct, IPv4 first
+                    r.net = new Net.Cancel(8000, 15000);
                     Net.download(r.url, f, r.net);
                     fetched = true;
                 }

@@ -3,13 +3,7 @@ package io.freemytv;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -141,32 +135,14 @@ final class JustWatch {
     }
 
     private static JSONObject post(String title, String country, String language) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(ENDPOINT).openConnection();
-        c.setConnectTimeout(4000);   // Watch waits on this: short, then the app's home
-        c.setReadTimeout(4000);
-        c.setRequestMethod("POST");
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("Accept", "application/json");
         try {
             JSONObject body = new JSONObject().put("query", QUERY).put("variables",
                     new JSONObject().put("q", title).put("c", country).put("l", language));
-            try (OutputStream out = c.getOutputStream()) {
-                out.write(body.toString().getBytes(StandardCharsets.UTF_8));
-            }
-            int code = c.getResponseCode();
-            InputStream in = code == 200 ? c.getInputStream() : c.getErrorStream();
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            byte[] chunk = new byte[8192];
-            int n;
-            while (in != null && (n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
             // GraphQL answers a refused query (an unknown language, say) with HTTP 200 or 400 and an "errors" list.
-            if (code != 200 && code != 400) throw new IOException("JustWatch returned HTTP " + code);
-            return new JSONObject(buf.toString("UTF-8"));
+            // Watch waits on this: short, then the app's home.
+            return new JSONObject(Net.postJson(ENDPOINT, body.toString(), "JustWatch", new Net.Cancel(4000, 4000), 400));
         } catch (org.json.JSONException e) {
             throw new IOException("JustWatch: " + e.getMessage());
-        } finally {
-            c.disconnect();
         }
     }
 }
