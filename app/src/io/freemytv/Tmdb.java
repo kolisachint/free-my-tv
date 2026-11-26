@@ -17,7 +17,9 @@ import java.util.Locale;
 final class Tmdb {
     private Tmdb() {}
 
-    static final String API = "https://api.themoviedb.org/3", IMAGES = "https://image.tmdb.org/t/p/";
+    // api.tmdb.org: TMDB's other name for api.themoviedb.org. Some Indian networks reset TLS for that name (~75% of
+    // connections on the owner's, 2026-11-26); this one passes.
+    static final String API = "https://api.tmdb.org/3", IMAGES = "https://image.tmdb.org/t/p/";
     static final String LANG = "en-US";
     static final String REGION = Config.TMDB_REGION.trim().toUpperCase(Locale.ROOT);
     /** TMDB's Animation genre (cartoons and anime), left out of the rows with hide_animation=true. */

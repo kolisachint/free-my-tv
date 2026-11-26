@@ -65,7 +65,7 @@ final class Recs {
         default void onContinue() {}
     }
 
-    private static final String API = "https://api.themoviedb.org/3";
+    private static final String API = "https://api.tmdb.org/3";
     /** The backdrops: TMDB's 1280-wide copy (never "original": it costs download, disk and decoding for nothing). */
     private static final String IMAGES = "https://image.tmdb.org/t/p/w1280";
     /** TMDB's Animation genre (movies and shows: cartoons and anime), left out with hide_animation=true. */
