@@ -121,6 +121,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" von der Watchlist entfernt (auch aus Stremio)",
  "Removed from the shelf: {app}": "Aus der Leiste entfernt: {app}",
  "Restoring the original home screen…": "Der ursprüngliche Startbildschirm wird wiederhergestellt…",
+ "Resume": "Fortsetzen",
  "Resume on {app}": "Fortsetzen auf {app}",
  "Rutube button": "Rutube-Taste",
  "Screen Mirroring": "Bildschirmspiegelung",
@@ -227,5 +228,6 @@
  "{n} h ago": "vor {n} Std.",
  "{n} min ago": "vor {n} Min.",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n} % angesehen",
  "← → to move · OK to drop · Back to cancel": "← → verschieben · OK ablegen · Zurück abbrechen"
 }

@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "Το \"{title}\" αφαιρέθηκε από τη Watchlist (φεύγει και από το Stremio)",
  "Removed from the shelf: {app}": "Αφαιρέθηκε από τις αγαπημένες εφαρμογές: {app}",
  "Restoring the original home screen…": "Επαναφορά της αρχικής οθόνης…",
+ "Resume": "Συνέχεια",
  "Resume on {app}": "Συνέχεια σε {app}",
  "Rutube button": "Κουμπί Rutube",
  "Screen Mirroring": "Κατοπτρισμός οθόνης",
@@ -225,5 +226,6 @@
  "{n} h ago": "πριν από {n} ώ.",
  "{n} min ago": "πριν από {n} λ.",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n}% προβλήθηκε",
  "← → to move · OK to drop · Back to cancel": "← → μετακίνηση · OK τοποθέτηση · Πίσω ακύρωση"
 }

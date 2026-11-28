@@ -163,6 +163,7 @@
  "Removed from the shelf: {app}": "Removed from the shelf: {app}",
  "Rent": "Rent",
  "Restoring the original home screen…": "Restoring the original home screen…",
+ "Resume": "Resume",
  "Resume on {app}": "Resume on {app}",
  "Rutube button": "Rutube button",
  "Say a movie, a show or an app": "Say a movie, a show or an app",
@@ -294,5 +295,6 @@
  "{n} min ago": "{n} min ago",
  "{n} ms": "{n} ms",
  "{n} of 4": "{n} of 4",
+ "{n}% watched": "{n}% watched",
  "← → to move · OK to drop · Back to cancel": "← → to move · OK to drop · Back to cancel"
 }

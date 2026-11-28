@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" dihapus dari Watchlist (juga keluar dari Stremio)",
  "Removed from the shelf: {app}": "Dihapus dari Aplikasi Favorit: {app}",
  "Restoring the original home screen…": "Memulihkan layar utama asli…",
+ "Resume": "Lanjutkan",
  "Resume on {app}": "Lanjutkan di {app}",
  "Rutube button": "Tombol Rutube",
  "Screen Mirroring": "Pencerminan Layar",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} jam lalu",
  "{n} min ago": "{n} mnt lalu",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n}% ditonton",
  "← → to move · OK to drop · Back to cancel": "← → pindahkan · OK letakkan · Kembali batalkan"
 }

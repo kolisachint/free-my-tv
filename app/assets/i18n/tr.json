@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" Watchlist'ten çıkarıldı (Stremio'dan da ayrılır)",
  "Removed from the shelf: {app}": "Raftan çıkarıldı: {app}",
  "Restoring the original home screen…": "Orijinal ana ekran geri yükleniyor…",
+ "Resume": "Devam et",
  "Resume on {app}": "{app} uygulamasında devam et",
  "Rutube button": "Rutube tuşu",
  "Screen Mirroring": "Ekran Yansıtma",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} sa önce",
  "{n} min ago": "{n} dk önce",
  "{n} ms": "{n} ms",
+ "{n}% watched": "%{n} izlendi",
  "← → to move · OK to drop · Back to cancel": "← → taşı · OK bırak · Geri iptal"
 }

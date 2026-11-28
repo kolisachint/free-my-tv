@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "已将“{title}”从 Watchlist 中移除（同时离开 Stremio）",
  "Removed from the shelf: {app}": "已从收藏栏移除：{app}",
  "Restoring the original home screen…": "正在恢复原来的主屏幕…",
+ "Resume": "继续",
  "Resume on {app}": "在 {app} 上继续",
  "Rutube button": "Rutube 键",
  "Screen Mirroring": "屏幕镜像",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} 小时前",
  "{n} min ago": "{n} 分钟前",
  "{n} ms": "{n} 毫秒",
+ "{n}% watched": "已观看 {n}%",
  "← → to move · OK to drop · Back to cancel": "← → 移动 · OK 放置 · 返回 取消"
 }

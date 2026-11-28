@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" rimosso da Watchlist (esce anche da Stremio)",
  "Removed from the shelf: {app}": "Rimossa dalle app preferite: {app}",
  "Restoring the original home screen…": "Ripristino la Home originale…",
+ "Resume": "Riprendi",
  "Resume on {app}": "Riprendi su {app}",
  "Rutube button": "Tasto Rutube",
  "Screen Mirroring": "Duplicazione schermo",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} h fa",
  "{n} min ago": "{n} min fa",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n}% guardato",
  "← → to move · OK to drop · Back to cancel": "← → sposta · OK rilascia · Indietro annulla"
 }

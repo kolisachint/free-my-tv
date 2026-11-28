@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "ลบ \"{title}\" ออกจาก Watchlist แล้ว (ออกจาก Stremio ด้วย)",
  "Removed from the shelf: {app}": "นำออกจากแอปโปรดแล้ว: {app}",
  "Restoring the original home screen…": "กำลังคืนหน้าหลักเดิม…",
+ "Resume": "ดูต่อ",
  "Resume on {app}": "ดูต่อบน {app}",
  "Rutube button": "ปุ่ม Rutube",
  "Screen Mirroring": "การสะท้อนหน้าจอ",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} ชม.ที่แล้ว",
  "{n} min ago": "{n} นาทีที่แล้ว",
  "{n} ms": "{n} ms",
+ "{n}% watched": "ดูแล้ว {n}%",
  "← → to move · OK to drop · Back to cancel": "← → ย้าย · OK วาง · ย้อนกลับ ยกเลิก"
 }

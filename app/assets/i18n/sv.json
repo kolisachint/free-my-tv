@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" borttagen från Watchlist (lämnar även Stremio)",
  "Removed from the shelf: {app}": "Borttagen från favoritappar: {app}",
  "Restoring the original home screen…": "Återställer den ursprungliga hemskärmen…",
+ "Resume": "Fortsätt",
  "Resume on {app}": "Fortsätt på {app}",
  "Rutube button": "Rutube-knappen",
  "Screen Mirroring": "Skärmspegling",
@@ -225,5 +226,6 @@
  "{n} h ago": "för {n} h sedan",
  "{n} min ago": "för {n} min sedan",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n} % tittat",
  "← → to move · OK to drop · Back to cancel": "← → flytta · OK släpp · Tillbaka avbryt"
 }

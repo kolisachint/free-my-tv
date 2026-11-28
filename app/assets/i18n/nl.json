@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" verwijderd van Watchlist (ook uit Stremio)",
  "Removed from the shelf: {app}": "Verwijderd uit favoriete apps: {app}",
  "Restoring the original home screen…": "Origineel startscherm herstellen…",
+ "Resume": "Verder",
  "Resume on {app}": "Verder op {app}",
  "Rutube button": "Rutube-knop",
  "Screen Mirroring": "Scherm spiegelen",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} u geleden",
  "{n} min ago": "{n} min geleden",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n}% bekeken",
  "← → to move · OK to drop · Back to cancel": "← → verplaatsen · OK neerzetten · Terug annuleren"
 }

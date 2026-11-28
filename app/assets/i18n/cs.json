@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" odebráno z Watchlistu (opouští i Stremio)",
  "Removed from the shelf: {app}": "Odebráno z oblíbených aplikací: {app}",
  "Restoring the original home screen…": "Obnovování původní plochy…",
+ "Resume": "Pokračovat",
  "Resume on {app}": "Pokračovat na {app}",
  "Rutube button": "Tlačítko Rutube",
  "Screen Mirroring": "Zrcadlení obrazovky",
@@ -225,5 +226,6 @@
  "{n} h ago": "před {n} h",
  "{n} min ago": "před {n} min",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n} % zhlédnuto",
  "← → to move · OK to drop · Back to cancel": "← → přesunout · OK umístit · Zpět zrušit"
 }

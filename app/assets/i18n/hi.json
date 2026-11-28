@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" वॉचलिस्ट से हटाया गया (Stremio से भी)",
  "Removed from the shelf: {app}": "पसंदीदा ऐप से हटाया गया: {app}",
  "Restoring the original home screen…": "मूल होम स्क्रीन वापस लाई जा रही है…",
+ "Resume": "आगे देखें",
  "Resume on {app}": "{app} पर आगे देखें",
  "Rutube button": "Rutube बटन",
  "Screen Mirroring": "स्क्रीन मिररिंग",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} घं पहले",
  "{n} min ago": "{n} मि पहले",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n}% देखा गया",
  "← → to move · OK to drop · Back to cancel": "← → खिसकाएँ · OK छोड़ें · वापस रद्द करें"
 }

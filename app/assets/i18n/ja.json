@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "「{title}」をWatchlistから削除しました（Stremioからも外れます）",
  "Removed from the shelf: {app}": "お気に入りアプリから外しました: {app}",
  "Restoring the original home screen…": "元のホーム画面に戻しています…",
+ "Resume": "続ける",
  "Resume on {app}": "{app}で続ける",
  "Rutube button": "Rutubeボタン",
  "Screen Mirroring": "画面ミラーリング",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n}時間前",
  "{n} min ago": "{n}分前",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n}% 視聴済み",
  "← → to move · OK to drop · Back to cancel": "← → 移動 · OK 配置 · 戻る キャンセル"
 }

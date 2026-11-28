@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "«{title}» видалено з Watchlist (також залишає Stremio)",
  "Removed from the shelf: {app}": "Прибрано з улюблених додатків: {app}",
  "Restoring the original home screen…": "Відновлення початкового головного екрана…",
+ "Resume": "Продовжити",
  "Resume on {app}": "Продовжити в {app}",
  "Rutube button": "Кнопка Rutube",
  "Screen Mirroring": "Дублювання екрана",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} год тому",
  "{n} min ago": "{n} хв тому",
  "{n} ms": "{n} мс",
+ "{n}% watched": "Переглянуто {n}%",
  "← → to move · OK to drop · Back to cancel": "← → перемістити · OK розмістити · Назад скасувати"
 }

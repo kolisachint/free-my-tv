@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" poistettu Watchlistista (poistuu myös Stremiosta)",
  "Removed from the shelf: {app}": "Poistettu suosikkisovelluksista: {app}",
  "Restoring the original home screen…": "Palautetaan alkuperäinen aloitusnäyttö…",
+ "Resume": "Jatka",
  "Resume on {app}": "Jatka sovelluksessa {app}",
  "Rutube button": "Rutube-painike",
  "Screen Mirroring": "Näytön peilaus",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} h sitten",
  "{n} min ago": "{n} min sitten",
  "{n} ms": "{n} ms",
+ "{n}% watched": "Katsottu {n} %",
  "← → to move · OK to drop · Back to cancel": "← → siirrä · OK pudota · Takaisin peruuta"
 }

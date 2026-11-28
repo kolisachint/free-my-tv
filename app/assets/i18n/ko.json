@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "Watchlist에서 \"{title}\"을(를) 삭제했습니다(Stremio에서도 나감)",
  "Removed from the shelf: {app}": "즐겨찾는 앱에서 삭제됨: {app}",
  "Restoring the original home screen…": "원래 홈 화면 복원 중…",
+ "Resume": "계속 보기",
  "Resume on {app}": "{app}에서 계속 보기",
  "Rutube button": "Rutube 버튼",
  "Screen Mirroring": "화면 미러링",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n}시간 전",
  "{n} min ago": "{n}분 전",
  "{n} ms": "{n}ms",
+ "{n}% watched": "{n}% 시청",
  "← → to move · OK to drop · Back to cancel": "← → 이동 · OK 배치 · 뒤로 취소"
 }

@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "\"{title}\" a fost șters din Watchlist (iese și din Stremio)",
  "Removed from the shelf: {app}": "Scoasă din aplicațiile favorite: {app}",
  "Restoring the original home screen…": "Se restabilește ecranul de pornire original…",
+ "Resume": "Continuă",
  "Resume on {app}": "Continuă pe {app}",
  "Rutube button": "Butonul Rutube",
  "Screen Mirroring": "Oglindire ecran",
@@ -225,5 +226,6 @@
  "{n} h ago": "acum {n} h",
  "{n} min ago": "acum {n} min",
  "{n} ms": "{n} ms",
+ "{n}% watched": "{n}% vizionat",
  "← → to move · OK to drop · Back to cancel": "← → mută · OK plasează · Înapoi anulează"
 }

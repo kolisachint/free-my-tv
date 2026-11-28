@@ -120,6 +120,7 @@
  "Removed \"{title}\" from Watchlist (also leaves Stremio)": "Đã xóa \"{title}\" khỏi Watchlist (cũng rời Stremio)",
  "Removed from the shelf: {app}": "Đã gỡ khỏi ứng dụng yêu thích: {app}",
  "Restoring the original home screen…": "Đang khôi phục màn hình chính gốc…",
+ "Resume": "Tiếp tục",
  "Resume on {app}": "Tiếp tục trên {app}",
  "Rutube button": "Nút Rutube",
  "Screen Mirroring": "Phản chiếu màn hình",
@@ -225,5 +226,6 @@
  "{n} h ago": "{n} giờ trước",
  "{n} min ago": "{n} phút trước",
  "{n} ms": "{n} ms",
+ "{n}% watched": "Đã xem {n}%",
  "← → to move · OK to drop · Back to cancel": "← → di chuyển · OK đặt · Quay lại hủy"
 }
