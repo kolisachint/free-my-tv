@@ -6,6 +6,7 @@ var FLAGS = {};
 location.search.replace(/^\?/, '').split('&').forEach(function (p) { if (p) { var a = p.split('='); FLAGS[a[0]] = a[1] || '1'; } });
 if (FLAGS.norecent) { try { localStorage.setItem('mock.recent', '[]'); } catch (e) {} }
 var NOCONT = !!FLAGS.nocontinue, NOWATCH = !!FLAGS.nowatchlist, FIRST = NOCONT ? 1 : 0;
+var THISYEAR = new Date().getFullYear();
 var $ = function (id) { return document.getElementById(id); };
 var stage = $('stage');
 var SYM = '../app/assets/symbols/';
@@ -220,6 +221,14 @@ function refreshWatch() {
   S.cols[1] = d.items.length ? Math.min(S.cols[1], d.items.length - 1) : 0;
   updateWindow();
 }
+function addWatch(item) {
+  var w = getWatch();
+  if (w.indexOf(item) >= 0) { toast('Already in Watchlist'); return; }
+  var had = w.length > 0;
+  w.push(item);
+  toast('Added "' + item.name + '" to Watchlist (mock)');
+  if (had && !NOCONT) refreshWatch();
+}
 function removeWatch(x) {
   var i = getWatch().indexOf(x.item);
   if (i < 0) return;
@@ -236,6 +245,7 @@ function fillCards(d, r) {
     var c = E('div', 'card', d.strip, null, 'left:' + (96 + i * d.pitch) + 'px;width:' + d.w + 'px');
     var img = E('div', 'img', c, null, 'width:' + d.w + 'px;height:' + d.h + 'px');
     holder(img, x.item.bg.replace('/medium/', '/small/'), x.item.name);
+    if (+x.item.year === THISYEAR) E('div', 'newb', c, 'NEW');
     var host2 = E('div', 'ringhost', c, null, 'width:' + d.w + 'px;height:' + d.h + 'px');
     ring(host2, d.w, d.h, 28);
     E('div', 't clip1', c, x.item.name, 'top:' + (d.h + 16) + 'px;width:' + d.w + 'px');
@@ -318,6 +328,8 @@ function fillHero(hs, ht, it) {
 }
 function fillHeroText(ht, it) {
   ht.innerHTML = '';
+  var kick = it.rating >= 8 ? 'CRITICS PICK' : (+it.year === THISYEAR ? 'NEW' : '');
+  if (kick) E('div', 'kick', ht, kick);
   E('div', 'ttl clip1', ht, it.name);
   var fr = E('div', 'facts', ht);
   [['y', String(it.year)], ['t', fmtMin(it.minutes)], ['r', 'IMDb ' + it.rating.toFixed(1)], ['g', it.genres[0] || '']].forEach(function (f) {
@@ -326,10 +338,19 @@ function fillHeroText(ht, it) {
   var bd = E('div', 'badges', ht);
   var inst = [], seen = {};
   waysFor(it).forEach(function (g) { g.list.forEach(function (p) { if (seen[p.name]) return; seen[p.name] = 1; if (p.installed && p.name !== 'Stremio') inst.push(p.name); }); });
-  inst.slice(0, 3).concat(['Stremio']).forEach(function (n) {
-    var b = E('span', 'badge inst', bd, n);
-    sym(b, 'check');
+  var apps = inst.slice(0, 3); apps.push('Stremio');
+  apps.forEach(function (n, ix) {
+    if (ix === 0) {
+      var b = E('span', 'badge play', bd, 'Play on ' + n);
+      E('i', 'pg', b);
+      b.onclick = function () { openDetails(S.row, S.cols[S.row]); };
+    } else {
+      var o = E('span', 'badge inst', bd, n);
+      sym(o, 'check');
+    }
   });
+  var pb = E('span', 'plus glass', bd, '+');
+  pb.onclick = function () { if (S.hero) addWatch(S.hero); };
 }
 
 /* MARK: - Focus */
