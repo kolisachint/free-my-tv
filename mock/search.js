@@ -340,8 +340,8 @@ function closeSearch() {
   stage.classList.remove('search-open');
   MIC = false; MPART = ''; MERR = false; clearTimeout(micT); clearTimeout(lazyT);
   renderField();
-  S.zone = 'rows';
-  var rr = skipHidden(S.row, 1); setFocus('rows', rr, S.cols[rr] || 0);
+  S.zone = 'top';
+  setFocus('top', 0);
 }
 /* Overview: render the screen with a sample query, clone it, put the live screen back as it was. */
 function searchSnapshot(q) {

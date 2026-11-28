@@ -9,7 +9,7 @@ var NOCONT = !!FLAGS.nocontinue, NOWATCH = !!FLAGS.nowatchlist, FIRST = NOCONT ?
 var $ = function (id) { return document.getElementById(id); };
 var stage = $('stage');
 var SYM = '../app/assets/symbols/';
-var ROW_TOPS = [0, 430, 830, 1230, 1630, 2030];
+var ROW_TOPS = [0, 500, 1000, 1500, 2000, 2500];
 
 function E(tag, cls, parent, text, css) {
   var e = document.createElement(tag);
@@ -101,15 +101,19 @@ function firstInstalled(it) {
 }
 
 /* MARK: - State */
-var S = { zone: 'rows', row: 0, cols: [0, 0, 0, 0, 0, 0], dr: 0, dc: 0, night: false, lowram: false, det: null, hero: null, heroSlot: 0, heroPic: null, picSlot: 1, heroT: 0 };
-var rows = [], drawerEls = [[], []];
+var S = { zone: 'rows', row: 0, cols: [0, 0, 0, 0, 0, 0], top: 0, dr: 0, dc: 0, night: false, lowram: false, det: null, hero: null, heroSlot: 0, heroPic: null, picSlot: 1, heroT: 0 };
+var rows = [], topEls = [], drawerEls = [[], []];
 
-/* MARK: - Top bar: clock only. The old round buttons now live in the
-   Shortcuts row at the bottom of the page (same 4 actions). */
+/* MARK: - Top bar: clock left, Search icon right (nothing else). */
 function buildTop() {
   var tb = $('topbar');
   E('div', null, tb).id = 'clockT';
   E('div', null, tb).id = 'clockD';
+  var sb = E('div', 'round glass', tb, null, 'left:1756px');
+  magIcon(sb); ring(sb, 68, 68, 43);
+  sb.onmouseenter = function () { setFocus('top', 0); };
+  sb.onclick = function () { setFocus('top', 0); openSearch(); };
+  topEls.push(sb);
   tick(); setInterval(tick, 20000);
 }
 /* Wi-Fi: 4 signal bars (3 lit) drawn in CSS; offline = faint bars + slash, and the label says "No internet" */
@@ -234,8 +238,8 @@ function fillCards(d, r) {
     holder(img, x.item.bg.replace('/medium/', '/small/'), x.item.name);
     var host2 = E('div', 'ringhost', c, null, 'width:' + d.w + 'px;height:' + d.h + 'px');
     ring(host2, d.w, d.h, 28);
-    E('div', 't clip1', c, x.item.name, 'top:' + (d.h + 22) + 'px;width:' + d.w + 'px');
-    if (d.kind !== 'cont') E('div', 'm clip1', c, x.item.year + ' \u00B7 IMDb ' + x.item.rating.toFixed(1), 'top:' + (d.h + 60) + 'px;width:' + d.w + 'px');
+    E('div', 't clip1', c, x.item.name, 'top:' + (d.h + 16) + 'px;width:' + d.w + 'px');
+    if (d.kind !== 'cont') E('div', 'm clip1', c, x.item.year + ' \u00B7 IMDb ' + x.item.rating.toFixed(1), 'top:' + (d.h + 52) + 'px;width:' + d.w + 'px');
     c.onclick = function () { setFocus('rows', r, i); activate(); };
     d.els.push(c);
   });
@@ -243,10 +247,10 @@ function fillCards(d, r) {
 function buildRows() {
   var host = $('rows');
   var defs = [
-    { title: 'Continue', kind: 'cont', items: contItems(), w: 412, h: 232, pitch: 440 },
-    { title: 'Watchlist', kind: 'watch', items: getWatch().map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
-    { title: 'Movies', kind: 'movie', items: MOVIES.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
-    { title: 'Shows', kind: 'show', items: SHOWS.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
+    { title: 'Continue', kind: 'cont', items: contItems(), w: 200, h: 300, pitch: 232 },
+    { title: 'Watchlist', kind: 'watch', items: getWatch().map(function (m) { return { item: m }; }), w: 200, h: 300, pitch: 232 },
+    { title: 'Movies', kind: 'movie', items: MOVIES.slice(0, 15).map(function (m) { return { item: m }; }), w: 200, h: 300, pitch: 232 },
+    { title: 'Shows', kind: 'show', items: SHOWS.slice(0, 15).map(function (m) { return { item: m }; }), w: 200, h: 300, pitch: 232 },
     { title: 'Apps', kind: 'apps', items: APPS.map(function (a) { return { app: a }; }) },
     { title: 'Shortcuts', kind: 'short', items: [{ icon: 'search', name: 'Search' }, { icon: 'hdmi', name: 'Inputs' }, { icon: 'wifi', name: 'Wi-Fi' }, { icon: 'settings', name: 'Settings' }] }
   ];
@@ -329,11 +333,13 @@ function fillHeroText(ht, it) {
 
 /* MARK: - Focus */
 function clearFocus() {
+  topEls.forEach(function (e) { e.classList.remove('focus'); });
   rows.forEach(function (d) { d.els.forEach(function (e) { e.classList.remove('focus'); }); d.el.classList.remove('on'); });
 }
 function setFocus(zone, a, b) {
   clearFocus();
   S.zone = zone;
+  if (zone === 'top') { S.top = a; topEls[a].classList.add('focus'); }
   if (zone === 'rows') {
     S.row = a; if (b != null) S.cols[a] = b;
     var d = rows[a], c = S.cols[a];
@@ -347,7 +353,7 @@ function setFocus(zone, a, b) {
   }
   rows.forEach(function (d, i) { d.el.classList.toggle('above', i < S.row); });
   updateWindow();
-  var ty = 24 - ROW_TOPS[S.row];
+  var ty = 530 - ROW_TOPS[S.row];
   $('rows').style.webkitTransform = $('rows').style.transform = 'translateY(' + ty + 'px)';
 }
 
@@ -469,6 +475,7 @@ function activate() {
       openDetails(S.row, c);
     }
   } else if (S.zone === 'search') searchAct();
+  else if (S.zone === 'top') openSearch();
   else if (S.zone === 'drawer') {
     var t = drawerEls[S.dr][S.dc];
     var nm = t.querySelector('.nm').textContent;
@@ -477,7 +484,9 @@ function activate() {
 }
 function move(dx, dy) {
   var z = S.zone;
-  if (z === 'rows') {
+  if (z === 'top') {
+    if (dy > 0) setFocus('rows', S.row);
+  } else if (z === 'rows') {
     var d = rows[S.row];
     if (dx) setFocus('rows', S.row, Math.max(0, Math.min(d.items.length - 1, S.cols[S.row] + dx)));
     else if (dy < 0) { if (S.row !== FIRST) setFocus('rows', skipHidden(S.row - 1, -1)); else { var w = rows.length - 1; setFocus('rows', w, Math.min(S.cols[S.row] || 0, rows[w].items.length - 1)); } }
@@ -498,6 +507,7 @@ function back() {
   if (S.zone === 'search') { if (MIC) { cancelMic(); } else closeSearch(); }
   else if (S.zone === 'details') closeDetails();
   else if (S.zone === 'drawer') closeDrawer();
+  else if (S.zone === 'top') setFocus('rows', S.row);
   else toast('Back: already on Home');
 }
 function setNight(on) { S.night = on; stage.classList.toggle('night', on); document.body.classList.toggle('nightbody', on); }
@@ -530,8 +540,8 @@ function onKey(e) {
   else if (k === 'r' || k === 'R') { setLow(!S.lowram); toast(S.lowram ? 'No shadows at all (lighter variant)' : 'Single soft shadow (default)'); }
   else if (k === 'd' || k === 'D') toggleDebug();
   else if (k === 'o' || k === 'O') enterOverview();
-  else if ((k === 's' || k === 'S' || k === '/') && S.zone === 'rows') openSearch();
-  else if ((k === 'm' || k === 'M') && S.zone === 'rows') { openSearch(); startMic(); }
+  else if ((k === 's' || k === 'S' || k === '/') && (S.zone === 'rows' || S.zone === 'top')) openSearch();
+  else if ((k === 'm' || k === 'M') && (S.zone === 'rows' || S.zone === 'top')) { openSearch(); startMic(); }
   else if (k === 'w' || k === 'W') { setWifi(!WIFI.off); toast(WIFI.off ? 'Wi-Fi: no internet' : 'Wi-Fi: connected to ' + WIFI.name); }
   else if (k === 'h' || k === 'H') $('hint').classList.toggle('off');
   else used = false;
@@ -559,7 +569,8 @@ window.addEventListener('mousemove', function (e) {
   mx = e.clientX; my = e.clientY;
   var t = e.target, i, r;
   while (t && t !== document.body) {
-    if (S.zone === 'rows') for (r = 0; r < rows.length; r++) { i = rows[r].els.indexOf(t); if (i >= 0) { if (S.row !== r || S.cols[r] !== i) setFocus('rows', r, i); return; } }
+    if (S.zone === 'top') { var ti = topEls.indexOf(t); if (ti >= 0 && S.top !== ti) { setFocus('top', ti); return; } }
+    else if (S.zone === 'rows') for (r = 0; r < rows.length; r++) { i = rows[r].els.indexOf(t); if (i >= 0) { if (S.row !== r || S.cols[r] !== i) setFocus('rows', r, i); return; } }
     else if (S.zone === 'drawer') for (r = 0; r < 2; r++) { i = drawerEls[r].indexOf(t); if (i >= 0) { S.dr = r; S.dc = i; setDrawerFocus(); return; } }
     else if (S.zone === 'details') { i = S.det.els.indexOf(t); if (i >= 0) { detFocus(i); return; } }
     t = t.parentNode;
@@ -611,7 +622,7 @@ function wrapCards(b, d, label) {
   d.els.forEach(function (c, i) {
     var k = c.cloneNode(true); stripFocus(k); loadClone(k);
     var col = i % per, rw = Math.floor(i / per);
-    k.style.left = (96 + col * pitch) + 'px'; k.style.top = (80 + rw * 210) + 'px';
+    k.style.left = (96 + col * pitch) + 'px'; k.style.top = (80 + rw * (d.h + 100)) + 'px';
     k.style.width = d.w + 'px';
     k.style.webkitTransformOrigin = k.style.transformOrigin = '0 0';
     k.style.webkitTransform = k.style.transform = 'scale(' + sc + ')';
@@ -624,7 +635,7 @@ function buildOverview() {
   var wrap = E('div', 'ovwrap', box), y = 0;
   var nm = [rows[2].items.length, rows[3].items.length];
   var heroItem = rows[2].items[0].item;
-  sec(wrap, 'Top bar (clock only; the old round buttons moved to the Shortcuts row)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
+  sec(wrap, 'Top bar (clock left, Search icon right — nothing else)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
   sec(wrap, 'Hero (follows focus: backdrop, title, meta, overview, installed-app badges)', 600, function (b) {
     var hs = E('div', 'hslide on', b), ht = E('div', 'htext on', b);
     fillHero(hs, ht, heroItem);
@@ -633,9 +644,9 @@ function buildOverview() {
     var c = rows[0].el.cloneNode(true); stripFocus(c); loadClone(c); c.style.top = '0px';
     c.querySelector('.strip').style.webkitTransform = c.querySelector('.strip').style.transform = 'none'; c.className = 'row'; b.appendChild(c);
   });
-  sec(wrap, 'Watchlist (' + rows[1].items.length + ' saved titles, mixed movies + shows; hidden when empty)', 80 + Math.ceil(rows[1].items.length / 8) * 210 + 20, function (b) { wrapCards(b, rows[1], 'Watchlist'); });
-  sec(wrap, 'Movies row (' + nm[0] + ' cards, shown wrapped)', 80 + Math.ceil(nm[0] / 8) * 210 + 20, function (b) { wrapCards(b, rows[2], 'Movies'); });
-  sec(wrap, 'Shows row (' + nm[1] + ' cards, shown wrapped)', 80 + Math.ceil(nm[1] / 8) * 210 + 20, function (b) { wrapCards(b, rows[3], 'Shows'); });
+  sec(wrap, 'Watchlist (' + rows[1].items.length + ' saved titles, mixed movies + shows; hidden when empty)', 100 + Math.ceil(rows[1].items.length / 8) * 400, function (b) { wrapCards(b, rows[1], 'Watchlist'); });
+  sec(wrap, 'Movies row (' + nm[0] + ' portrait cards, shown wrapped)', 100 + Math.ceil(nm[0] / 8) * 400, function (b) { wrapCards(b, rows[2], 'Movies'); });
+  sec(wrap, 'Shows row (' + nm[1] + ' portrait cards, shown wrapped)', 100 + Math.ceil(nm[1] / 8) * 400, function (b) { wrapCards(b, rows[3], 'Shows'); });
   sec(wrap, 'App shelf (' + rows[4].items.length + ' installed apps)', 300, function (b) {
     var c = rowByKind('apps').el.cloneNode(true); stripFocus(c); c.style.top = '0px'; c.className = 'row'; b.appendChild(c);
   });
