@@ -2363,7 +2363,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     }
 
     private void drawSheet(Canvas c) {
-        c.drawColor(0xA8000000);
+        c.drawColor(0xE6000000);   // near-opaque: the drawer's labels never read through the grid
         float shift = scroll.value * GRID_ROW * k;
         c.drawText(Ui.tr("All Apps"), w / 2f, 124 * k - shift, sheetTitle);
         int n = others.size();
@@ -2384,6 +2384,12 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             gridCell.set(x, y, x + GRID_W * k, y + GRID_H * k);
             float f = gridFocus[i].value;
             drawCard(c, others.get(i), gridCell, GRID_RADIUS * k, f, 0.08f);
+            if (f > 0.01f) {   // the same focus ring as every other focusable on the home (design px)
+                c.save();
+                c.scale(k, k);
+                fx.ring(c, cell.left / k, cell.top / k, cell.right / k, cell.bottom / k, GRID_RADIUS * (1 + 0.08f * f), Ui.clamp(f));
+                c.restore();
+            }
             if (sheetOpen && i == gridIndex) focusedCell.set(cell);
             gridLabel.setColor(blend(0x99FFFFFF, 0xFFFFFFFF, Ui.clamp(f)));
             c.drawText(gridLabels[i], gridCell.centerX(), gridCell.bottom + (40 + 6 * f) * k, gridLabel);
