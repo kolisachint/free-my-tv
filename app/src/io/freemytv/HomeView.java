@@ -1386,9 +1386,10 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             float f = Ui.clamp(shortFocus[i].value);
             c.save();
             if (f > 0.01f) {
-                c.translate(r.centerX(), r.centerY());
+                // Grow about the card's own center (its rect is row-relative: y + r.top), not drift down.
+                c.translate(r.centerX(), y + r.centerY());
                 c.scale(1 + 0.08f * f, 1 + 0.08f * f);
-                c.translate(-r.centerX(), -r.centerY());
+                c.translate(-r.centerX(), -(y + r.centerY()));
             }
             if (f > 0.01f) fx.lit(c, r.left, y + r.top, r.right, y + r.bottom, 18, f);
             else fx.glass(c, r.left, y + r.top, r.right, y + r.bottom, 18, 1);
@@ -1400,8 +1401,10 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                         !wifiState.connected, ink, Fx.blend(0xFFFFFFFF, 0xFF1D1D1F, night));
             } else Symbols.draw(getContext(), c, it.symbol, r.left + 50, cy, 40, ink);
             fx.cardT.setColor(ink);
-            c.drawText(it.label == null ? "" : it.label, r.left + 84, Fx.base(y + r.top + 30, 32, fx.cardT), fx.cardT);
-            if (it.kind == HomeApps.WIFI && !shortWifi.isEmpty()) {
+            // One line: centered on the icon; Wi-Fi with its network: the two lines centered together.
+            boolean two = it.kind == HomeApps.WIFI && !shortWifi.isEmpty();
+            c.drawText(it.label == null ? "" : it.label, r.left + 84, Fx.base(y + r.top + (two ? 30 : 44), 32, fx.cardT), fx.cardT);
+            if (two) {
                 fx.cardM.setColor(f > 0.01f ? Fx.alpha(Fx.INK, f) : Fx.alpha(fx.meta(), 1));
                 c.drawText(shortWifi, r.left + 84, Fx.base(y + r.top + 62, 26, fx.cardM), fx.cardM);
             }
