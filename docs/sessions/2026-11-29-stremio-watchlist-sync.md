@@ -20,8 +20,9 @@ subnet scan after .7 refused connections).
 
 ## Open
 
-- South Park (series, added same time as Endgame) did **not** pull in the same sync (no `no TMDB details` line,
-  so it wasn't seen as a new library item at read time). Likely added after the library read or under another
-  Stremio profile. If it is in the Stremio Library it arrives on a later home open (≤ 5 min throttle); else report.
+- South Park (series) did **not** pull, and it is not a series bug: its library `_ctime` is 2026-10-21,
+  a month before the first-sync marker, so the new-adds-only gate skips it by design (the library holds 289
+  items; importing all of it would flood the 40-title row). Fix on the Stremio side: remove South Park from
+  the Stremio Library and add it back (fresh `_ctime`), then open home. Endgame (`_ctime` tonight) pulled fine.
 - "Continue in Stremio" still only shows titles with a playback position (library adds without one never show
   there, by design) and pulls stay new-adds-only (`_ctime` ≥ first-sync marker).
