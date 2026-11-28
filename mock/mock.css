@@ -343,3 +343,29 @@ html.ovmode, body.ovmode { overflow-y: auto; overflow-x: hidden; height: auto; }
 #search .tile .ring { left: -9px; top: -9px; width: 184px; height: 114px; border-radius: 30px; }
 #search .tile.focus { transform: scale(1.1); z-index: 3; }
 .dtile .wifi { left: 28px; top: 28px; transform: none; }
+
+/* hero + sheet art anchored top-right (owner, 2026-11-28): the picture fills the right 1240 x 620, top and right edges
+   flush, and fades into the page toward the left and the bottom, so the title column sits on the plain dark page */
+.art, .art.on { left: 680px; right: auto; width: 1240px; top: 0; height: 620px; transform: none; overflow: hidden; }
+.art img, .art .fb { object-position: right top; }
+#home > .scrim { left: 680px; right: auto; width: 1240px; top: 0; height: 620px; bottom: auto;
+  background:
+    linear-gradient(90deg, var(--bg) 0%, rgba(7,9,12,.82) 14%, rgba(7,9,12,.38) 32%, rgba(7,9,12,0) 52%),
+    linear-gradient(0deg, var(--bg) 0%, rgba(7,9,12,.8) 18%, rgba(7,9,12,0) 50%),
+    linear-gradient(180deg, rgba(7,9,12,.6) 0%, rgba(7,9,12,0) 24%); }
+#sBg { left: auto; right: 0; width: 1280px; height: 720px; }
+#sBg img, #sBg .fb { object-position: right top; }
+#sheetPanel .scrim { left: auto; right: 0; width: 1280px; height: 720px; inset: 0 0 auto auto;
+  background:
+    linear-gradient(90deg, var(--bg) 0%, rgba(7,9,12,.9) 30%, rgba(7,9,12,.35) 55%, rgba(7,9,12,0) 80%),
+    linear-gradient(0deg, var(--bg) 0%, rgba(7,9,12,.75) 22%, rgba(7,9,12,0) 55%); }
+.night #home > .scrim, .night #sheetPanel .scrim { filter: brightness(0); }
+/* cast: one line, never under the Ways panel */
+#sCast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ways: the full provider name; kind and "Not installed" under it, not beside it */
+.way { height: 72px; }
+.way .wn { display: flex; flex-direction: column; justify-content: center; }
+.way .wn b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.way .wn small { margin-left: 0; margin-top: 2px; }
+/* placeholder (no art yet): calm dark tile, the title dimmed and centered */
+.fbt { color: var(--ink-2); font-weight: 600; }

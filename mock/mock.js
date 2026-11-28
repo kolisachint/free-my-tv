@@ -36,7 +36,7 @@ function ring(parent, w, h, r, pad, bw) {
 function magIcon(parent) { var m = E('div', 'magico', parent); E('div', 'mc', m); E('div', 'mh', m); return m; }
 var SVG_SEARCH = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>';
 var SVG_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
-function grad(title) { var h = hashStr(title) % 360; return 'background:linear-gradient(135deg,hsl(' + h + ',45%,34%),hsl(' + ((h + 50) % 360) + ',50%,16%))'; }
+function grad(title) { var h = hashStr(title) % 360; return 'background:linear-gradient(135deg,hsl(' + h + ',14%,20%),hsl(' + ((h + 40) % 360) + ',16%,11%))'; }
 /* Windowed card image: gradient + title until updateWindow() asks for the real image (small, ~w300). */
 function holder(parent, url, title) {
   parent.setAttribute('data-src', url);
@@ -400,9 +400,9 @@ function openDetails(r, c, direct) {
   function way(p, stremio, kind) {
     var w = E('div', 'way' + (p.installed ? ' inst' : ' dim'), W);
     w.innerHTML = pvHtml(p.name, true);
-    var nm = E('div', 'wn', w, p.name);
-    if (p.price) E('small', null, nm, p.price);
-    E('div', 'wl', w, stremio ? 'via Stremio' : (kindTxt[kind] + (p.installed ? '' : ' \u00B7 Not installed')));
+    var nm = E('div', 'wn', w);
+    E('b', null, nm, p.name);
+    E('small', null, nm, (stremio ? 'via Stremio' : (kindTxt[kind] + (p.installed ? '' : ' \u00B7 Not installed'))) + (p.price ? ' \u00B7 ' + p.price : ''));
     det.els.push(w);
     det.acts.push(function () { toast(p.installed ? 'Opens ' + p.name + (stremio ? ' (Stremio stream)' : '') + ' (mock)' : p.name + ' is not installed on this TV'); });
   }
