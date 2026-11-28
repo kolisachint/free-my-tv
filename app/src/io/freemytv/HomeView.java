@@ -104,7 +104,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private int zone = Z_ROWS;
     private int topIndex, focusRow;
     private boolean userMoved;
-    // The whole-home PIN lock (Prefs.pin): locked until the right 4 digits, again after every pause.
+    // The whole-home PIN lock (Prefs.pin): locked until the right 4 digits; an open session stays open
+    // across pause/resume in the same boot (Home->app->Home), locking only when the session ends.
     private boolean locked;
     private final char[] pinDigits = {' ', ' ', ' ', ' '};   // ' ' = empty slot
     private int pinSlot;   // the D-pad cursor 0-3 (remotes without digits enter with up/down)
@@ -288,7 +289,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             focusRow = rows.first();
             if (focusRow < 0) zone = Z_SHELF;
         }
-        locked = Prefs.hasPin();
+        locked = Prefs.hasPin() && !Prefs.sessionOwnOpen();
     }
 
     private void labels() {
@@ -378,13 +379,9 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     void pause() {
         if (!running) return;
         running = false;
-        if (Prefs.hasPin() && !voiceAsked) {
-            // Leaving the home (an app, the settings) locks it again: coming back needs the PIN.
-            // Not for the recognizer's own screen: its answer still has to reach onVoice.
-            locked = true;
-            pinClear();
-            pinError = "";
-        }
+        // Leaving the home screen (an app opened) changes nothing: an open session stays open across
+        // Home->app->Home in the same boot. A voice round-trip in flight needs nothing either — nothing
+        // relocks here, so its answer still lands on the unlocked home.
         cancelReorder(true);
         handler.removeCallbacks(holdStart);
         okHeld = holdArmed = false;
@@ -1671,15 +1668,17 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         invalidate();
     }
 
-    /** A PIN set or removed in the settings while paused: lock, or unlock right away. */
+    /** A PIN set or removed in the settings while paused: lock only when the session ended, or unlock right away. */
     private void syncLock() {
         if (!Prefs.hasPin()) {
             locked = false;
             pinClear();
             pinError = "";
-        } else if (!voiceAsked) locked = true;
-        // A voice round-trip pending (pause skipped the relock): stay unlocked for its answer.
-        if (locked) Prefs.endSession();   // the lock is back: the remote's buttons and other apps stop again
+        } else {
+            // An open session stays open across pause/resume in the same boot; the lock comes back only when
+            // the session ended meanwhile (screensaver, boot, cold start, screen-off), read from the file.
+            locked = !Prefs.sessionOwnOpen();
+        }
     }
 
     /** Empty PIN, cursor home. */
