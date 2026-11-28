@@ -2166,7 +2166,6 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                 }
                 break;
             case Z_DRAWER:
-                break;
             default:
                 if (dx != 0) {
                     int next = Math.max(0, Math.min(drawerItems.size() - 1, drawerIndex + dx));
