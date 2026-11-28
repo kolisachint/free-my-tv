@@ -75,12 +75,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* MARK: - Top bar */
 #topbar { position: absolute; left: 0; top: 0; width: 1920px; height: 150px; }
 #clockT { position: absolute; left: 96px; top: 46px; width: 260px; height: 56px; line-height: 56px; font-size: 52px; font-weight: 600; letter-spacing: -0.02em; }
-#clockD { position: absolute; left: 96px; top: 104px; width: 400px; height: 34px; line-height: 34px; font-size: 26px; font-weight: 500; color: #55555A; }
+#clockD { position: absolute; left: 96px; top: 104px; width: 400px; height: 34px; line-height: 34px; font-size: 26px; font-weight: 600; color: #2E2E33; }
 .night #clockD { color: #B0B0B6; }
-/* MARK: - Shortcuts row (slim cards; the old top-bar actions, bottom of the page) */
-.scard { position: absolute; top: 96px; width: 300px; height: 96px; border-radius: 24px; color: #1D1D1F; -webkit-transition: -webkit-transform 0.15s ease-out; transition: transform 0.15s ease-out; }
+/* MARK: - Shortcuts row (slim dark cards; the old top-bar actions, bottom of the page) */
+.scard { position: absolute; top: 100px; width: 300px; height: 84px; border-radius: 24px; color: #1D1D1F; -webkit-transition: -webkit-transform 0.15s ease-out; transition: transform 0.15s ease-out; }
+.scard.glass { background: -webkit-linear-gradient(top, rgba(212, 212, 218, 0.78), rgba(198, 198, 205, 0.62)); background: linear-gradient(rgba(212, 212, 218, 0.78), rgba(198, 198, 205, 0.62)); }
 .night .scard { color: rgba(255, 255, 255, 0.92); }
-.scard .nm { position: absolute; left: 88px; top: 0; width: 196px; height: 96px; line-height: 96px; font-size: 28px; font-weight: 700; }
+.night .scard.glass { background: -webkit-linear-gradient(top, rgba(20, 20, 22, 0.62), rgba(10, 10, 12, 0.55)); background: linear-gradient(rgba(20, 20, 22, 0.62), rgba(10, 10, 12, 0.55)); }
+.scard .nm { position: absolute; left: 88px; top: 0; width: 196px; height: 84px; line-height: 84px; font-size: 28px; font-weight: 700; }
 .scard.focus { background: #FFF; color: #1D1D1F; -webkit-transform: scale(1.06); transform: scale(1.06); }
 .night .scard.focus { background: #F5F5F7; color: #1D1D1F; }
 .wifi { position: absolute; left: 17px; top: 17px; width: 34px; height: 34px; }
@@ -101,10 +103,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 .htext { position: absolute; left: 0; top: 0; width: 1920px; height: 600px; opacity: 0; -webkit-transition: opacity 0.15s; transition: opacity 0.15s; }
 .htext.on { opacity: 1; }
-.htext .ttl { position: absolute; left: 96px; top: 180px; width: clamp(420px, 52vw, 980px); height: clamp(38px, 3.4vw, 66px); line-height: clamp(38px, 3.4vw, 66px); font-size: clamp(30px, 2.9vw, 56px); font-weight: 700; letter-spacing: -0.03em; }
-.htext .meta { position: absolute; left: 96px; top: 258px; width: clamp(420px, 52vw, 980px); height: clamp(24px, 2.1vw, 38px); line-height: clamp(24px, 2.1vw, 38px); font-size: clamp(16px, 1.4vw, 26px); font-weight: 600; color: #3A3A3F; }
-.htext .ov { position: absolute; left: 96px; top: 306px; width: clamp(420px, 50vw, 940px); max-height: 2.9em; line-height: 1.45; font-size: clamp(16px, 1.45vw, 27px); font-weight: 400; color: #2A2A2E; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.htext .wt { position: absolute; left: 96px; top: 446px; height: 56px; line-height: 56px; font-size: 26px; font-weight: 600; color: #3A3A3F; }
+.htext .ttl { position: absolute; left: 96px; top: 180px; width: 980px; height: 64px; line-height: 64px; font-size: 54px; font-weight: 700; letter-spacing: -0.03em; }
+.htext .meta { position: absolute; left: 96px; top: 258px; width: 980px; height: 38px; line-height: 38px; font-size: 26px; font-weight: 700; color: #131316; }
+.htext .ov { position: absolute; left: 96px; top: 306px; width: 940px; max-height: 76px; line-height: 38px; font-size: 26px; font-weight: 500; color: #17171A; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.htext .wt { position: absolute; left: 96px; top: 446px; height: 56px; line-height: 56px; font-size: 26px; font-weight: 700; color: #131316; }
 .night .htext .meta { color: #D8D8DC; }
 .night .htext .ov { color: #E8E8EC; }
 .night .htext .wt { color: #D8D8DC; }
@@ -134,7 +136,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .card.focus .img, .card.focus .ringhost { -webkit-transform: scale(1.05); transform: scale(1.05); }   /* 1.05 + ring stays inside the 28 px gap between cards */
 .card.focus { z-index: 3; }
 .card .t { position: absolute; left: 0; top: 0; height: 34px; line-height: 34px; font-size: 28px; font-weight: 700; }
-.card .m { position: absolute; left: 0; top: 0; height: 30px; line-height: 30px; font-size: 24px; font-weight: 500; color: #55555A; }
+.card .m { position: absolute; left: 0; top: 0; height: 30px; line-height: 30px; font-size: 24px; font-weight: 600; color: #232327; }
 .night .card .m { color: #B8B8BE; }
 .card .shade { position: absolute; left: 0; bottom: 0; width: 100%; height: 140px; background: -webkit-linear-gradient(top, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.85)); background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.85)); }
 .card .left { position: absolute; left: 24px; bottom: 34px; height: 40px; line-height: 40px; font-size: 28px; font-weight: 700; color: #FFF; }

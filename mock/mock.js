@@ -270,15 +270,15 @@ function buildRows() {
       });
     } else if (d.kind === 'short') { // slim shortcut cards (the old top-bar actions)
       d.els = [];
-      E('div', 'glass', d.strip, null, 'position:absolute;left:60px;top:72px;width:1800px;height:176px;border-radius:48px');
+      E('div', 'glass', d.strip, null, 'position:absolute;left:60px;top:72px;width:1800px;height:160px;border-radius:42px');
       for (i = 0; i < d.items.length; i++) {
         var sc = E('div', 'scard glass', d.strip, null, 'left:' + (92 + i * 328) + 'px');
         var ic;
         if (d.items[i].icon === 'search') ic = magIcon(sc); else if (d.items[i].icon === 'wifi') ic = wifiIcon(sc); else ic = sym(sc, d.items[i].icon);
-        ic.style.left = '26px'; ic.style.top = '28px';
+        ic.style.left = '26px'; ic.style.top = '22px';
         if (ic.classList.contains('sym')) { ic.style.width = '40px'; ic.style.height = '40px'; }
         var nm = E('div', 'nm clip1', sc, d.items[i].icon === 'wifi' ? wifiShortLabel() : d.items[i].name);
-        ring(sc, 300, 96, 32);
+        ring(sc, 300, 84, 30);
         sc.onmouseenter = (function (r, c) { return function () { setFocus('rows', r, c); }; })(r, i);
         sc.onclick = (function (r, c) { return function () { setFocus('rows', r, c); activate(); }; })(r, i);
         d.els.push(sc); d.items[i].el = sc; if (d.items[i].icon === 'wifi') d.wifiNm = nm;
@@ -290,17 +290,15 @@ function buildRows() {
   });
 }
 
-/* MARK: - Hero (two slots each, crossfade by opacity). Text follows focus at once; the picture waits 250 ms, as on Android. */
-var HERO_PIC_MS = 250;
+/* MARK: - Hero (two slots each, crossfade by opacity). Text and picture update together in one fade. */
 function setHero(it) {
   if (S.hero === it) return;
   S.hero = it;
-  clearTimeout(S.heroT);
   var n = 1 - S.heroSlot, old = S.heroSlot;
   S.heroSlot = n;
   fillHeroText($('ht' + n), it);
   $('ht' + n).className = 'htext on'; $('ht' + old).className = 'htext';
-  S.heroT = setTimeout(function () { setHeroPic(it); }, HERO_PIC_MS);
+  setHeroPic(it);
 }
 function setHeroPic(it) {
   if (S.heroPic === it) return;
@@ -482,7 +480,7 @@ function move(dx, dy) {
   if (z === 'rows') {
     var d = rows[S.row];
     if (dx) setFocus('rows', S.row, Math.max(0, Math.min(d.items.length - 1, S.cols[S.row] + dx)));
-    else if (dy < 0) { if (S.row !== FIRST) setFocus('rows', skipHidden(S.row - 1, -1)); }
+    else if (dy < 0) { if (S.row !== FIRST) setFocus('rows', skipHidden(S.row - 1, -1)); else { var w = rows.length - 1; setFocus('rows', w, Math.min(S.cols[S.row] || 0, rows[w].items.length - 1)); } }
     else if (dy > 0) { if (S.row === rows.length - 1) openDrawer(); else setFocus('rows', skipHidden(S.row + 1, 1)); }
   } else if (z === 'drawer') {
     if (dx) S.dc = Math.max(0, Math.min(drawerEls[S.dr].length - 1, S.dc + dx));
@@ -661,7 +659,7 @@ function buildOverview() {
     E('div', 'ovnote', b, 'Other search states: empty query (Recent searches + Trending chips), no results (message + Trending), mic (Listening... with level bars). Open with S or /, mic with M.', 'top:auto;bottom:10px;left:96px;width:1500px;font-size:26px;line-height:34px;background:#1D1D1F;color:#fff;padding:6px 16px;border-radius:12px;z-index:5');
   });
   sec(wrap, 'State: Continue row hidden (?nocontinue)' + (NOCONT ? ' [active now]' : ''), 130, function (b) {
-    E('div', 'ovnote', b, 'With ?nocontinue the Continue row is not built, the first focus lands on Movies, and Up from Movies stays (the top buttons now live in the Shortcuts row at the bottom).');
+    E('div', 'ovnote', b, 'With ?nocontinue the Continue row is not built, the first focus lands on Movies, and Up from Movies wraps to the Shortcuts row at the bottom.');
   });
   sec(wrap, 'Debug overlay (D / ?debug): top-left panel, not drawn here', 90, function () {});
   sec(wrap, 'Hint strip + toast: bottom-right keys, bottom-centre pill (not drawn here)', 90, function () {});

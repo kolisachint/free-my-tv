@@ -30,7 +30,7 @@ Images load from the internet (metahub, Cinemeta). Offline, cards show a gradien
 | S or / | Search (letters type inside it; Backspace deletes, Back when empty) |
 | M | Simulated remote mic (on home or in search): the field itself shows "Listening…" and the words as they come in, the mic chip turns into a dark "Listening…" pill, then the phrase becomes the query. Nothing moves. Back, M or Enter on the mic chip stops listening |
 
-Down from the Shortcuts row opens the drawer. Up from its first row closes it.
+Down from the Shortcuts row opens the drawer. Up from its first row closes it. Up from the first page row wraps to the Shortcuts row.
 
 ## URL flags (for screenshots)
 
@@ -46,9 +46,9 @@ Down from the Shortcuts row opens the drawer. Up from its first row closes it.
 1. **Stage**: fixed 1920x1080, scaled by transform.
 2. **Page background**: day/night vertical gradient.
 3. **Top bar**: clock only (time + short date, top left). The old round buttons are gone; their 4 actions live in the Shortcuts row at the bottom.
-4. **Shortcuts row** (bottom of the page, after the Apps shelf): 4 slim glass cards — Search, Inputs (HDMI), Wi-Fi, Settings — same actions as the old top buttons, keyboard-focusable like any other row (arrows move, Enter activates). Wi-Fi draws 4 signal bars (3 lit) and the network name ("Home-5G"); disconnected = faint bars with a slash and the label "No internet" (`?offline`, key W toggles). There is no Live TV entry anywhere.
+4. **Shortcuts row** (bottom of the page, after the Apps shelf): 4 slim dark cards (84 px tall, quieter than movie rows) — Search, Inputs (HDMI), Wi-Fi, Settings — same actions as the old top buttons, keyboard-focusable like any other row (arrows move, Enter activates). Wi-Fi draws 4 signal bars (3 lit) and the network name ("Home-5G"); disconnected = faint bars with a slash and the label "No internet" (`?offline`, key W toggles). There is no Live TV entry anywhere.
 5. **Hero backdrop**: focused item's image, full-bleed edge-to-edge and taller (top 0, full 1920 wide), masked to fade into the page on the left (text legibility) and bottom; crossfades.
-6. **Hero text**: title (1 line, ellipsis), meta line, overview (max 2 lines, ellipsis), all in `clamp()` sizes so they scale instead of overflowing. The text follows focus at once; the backdrop picture waits ~250 ms (debounce, as on Android) before it crossfades.
+6. **Hero text**: title (1 line, ellipsis, 54 px), meta + overview (26 px, overview max 2 lines, ellipsis), fixed px sizes (the 1920 stage is scaled; vw would track the window). Text and backdrop update together in one fade.
 7. **Where-to-watch badges**: installed apps only (check icon), Stremio last. `INSTALLED` in `data.js` drives shelf, chips and details sheet.
 8. **Row label + position counter** ("3 / 15", only on the focused row).
 9. **Component: Continue** (row "Continue", landscape cards, max 4): last 2 clicked titles + last 2 Stremio in-progress, newest first. Cards show the TITLE ONLY (no app badge, no "Opened…" / "S2 E5" / "min left" lines, no progress bar). Pressing Enter on a title card in Movies or Shows pushes that title to the front of the clicked part (in memory, this session). Launches from the details sheet (Watch or an installed way to watch, also from Search) are also recorded in `localStorage` key `mock.recent` as `{id, kind, title, app, at}`, newest first, de-duplicated by title, max 20, seeded on first load (a Netflix movie, a Prime show); they count as clicked titles too. A clicked card reopens the details sheet; a Stremio card toasts "Resuming in Stremio". Row hidden when empty or with `?nocontinue`.
@@ -58,7 +58,7 @@ Down from the Shortcuts row opens the drawer. Up from its first row closes it.
 12. **Focus treatment**: scale 1.08 + thick border + outer outline.
 13. **Row scroll**: vertical (translateY of rows) and horizontal (translateX of strip).
 14. **App shelf**: glass platter with brand-color tiles, installed apps only (6: Netflix, YouTube, Prime Video, Apple TV, JioHotstar, Stremio). The Shortcuts row sits right below it.
-15. **Drawer**: Inputs row (HDMI 1-4, one "No signal" dashed + dimmed) and Shortcuts row (Wi-Fi, Home Settings, TV Settings, All Apps). Down from the Shortcuts row opens it. Up from its first row closes it. Up from the first page row stays (no top bar to go to).
+15. **Drawer**: Inputs row (HDMI 1-4, one "No signal" dashed + dimmed) and Shortcuts row (Wi-Fi, Home Settings, TV Settings, All Apps). Down from the Shortcuts row opens it. Up from its first row closes it. Up from the first page row wraps to the Shortcuts row.
 16. **Details sheet**: backdrop, poster, title, meta, overview, cast, two buttons.
 17. **Ways to watch panel**: an INSTALLED group first, then a NOT INSTALLED group (dimmed), then ALSO with "via Stremio" last. Each row shows its kind (Stream / Rent / Buy) and price. Every row responds: installed = "Opens …" toast, not installed = "… is not installed on this TV" toast.
 18. **Footnote**: "Where-to-watch data: JustWatch via TMDB".
