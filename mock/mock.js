@@ -319,10 +319,11 @@ function fillHero(hs, ht, it) {
 function fillHeroText(ht, it) {
   ht.innerHTML = '';
   E('div', 'ttl clip1', ht, it.name);
-  E('div', 'meta clip1', ht, metaLine(it));
-  E('div', 'ov', ht, it.overview);
+  var fr = E('div', 'facts', ht);
+  [['y', String(it.year)], ['t', fmtMin(it.minutes)], ['r', 'IMDb ' + it.rating.toFixed(1)], ['g', it.genres[0] || '']].forEach(function (f) {
+    if (f[1]) E('span', 'fpill ' + f[0], fr, f[1]);
+  });
   var bd = E('div', 'badges', ht);
-  E('span', 'wt', bd, 'Watch on');
   var inst = [], seen = {};
   waysFor(it).forEach(function (g) { g.list.forEach(function (p) { if (seen[p.name]) return; seen[p.name] = 1; if (p.installed && p.name !== 'Stremio') inst.push(p.name); }); });
   inst.slice(0, 3).concat(['Stremio']).forEach(function (n) {
@@ -636,7 +637,7 @@ function buildOverview() {
   var nm = [rows[2].items.length, rows[3].items.length];
   var heroItem = rows[2].items[0].item;
   sec(wrap, 'Top bar (clock left, Search icon right — nothing else)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
-  sec(wrap, 'Hero (follows focus: backdrop, title, meta, overview, installed-app badges)', 600, function (b) {
+  sec(wrap, 'Hero (follows focus: backdrop, title, fact pills, installed-app pills)', 600, function (b) {
     var hs = E('div', 'hslide on', b), ht = E('div', 'htext on', b);
     fillHero(hs, ht, heroItem);
   });
