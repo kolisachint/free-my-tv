@@ -73,8 +73,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private static final long TOAST_MS = 4000, NIGHT_MS = 2000;
     private static final int Z_TOP = 0, Z_ROWS = 1, Z_SHELF = 2, Z_DRAWER = 3, Z_ACT = 4, Z_SHORT = 5;
     private static final int TOP_SEARCH = 0;
-    /** The Shortcuts row under the shelf: Search, HDMI Inputs, Wi-Fi, Settings (the old top buttons' actions). */
-    private static final float SHORT_BLOCK = 200;
+    /** The Shortcuts row starts where the shelf (label + platter) ends, or it overlaps the app tiles. */
+    private static final float SHORT_BLOCK = HomeRows.SHELF_BLOCK;
     private static final ExecutorService LOADER = Executors.newSingleThreadExecutor();
     private static final long BURST_MS = 1500, APPS_MAX_AGE_MS = 15 * 60_000;
 
@@ -134,6 +134,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private final RectF[] shortRects = new RectF[4];
     private int shortIndex;
     private String shortCounter = "";
+    private String shortWifi = "";
+    private float shortCardW;
     private Wifi.State wifiState = new Wifi.State();
     private String clockText = "", dateText = "";
     private long clockMinute = -1;
@@ -321,6 +323,12 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         setWifi(wifiState);
     }
 
+    /** Fits the Shortcuts' Wi-Fi status once (setup), so drawing it costs no allocation. */
+    private void fitShortWifi() {
+        if (shortCardW <= 0) return;
+        shortWifi = Fx.fit(wifiState.connected ? wifiState.label : Ui.tr("No internet"), fx.cardM, shortCardW - 100);
+    }
+
     /** The Shortcuts row under the shelf: Search, HDMI Inputs, Wi-Fi, Settings. */
     private List<HomeApps.Item> shortList() {
         List<HomeApps.Item> out = new ArrayList<>();
@@ -333,6 +341,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     private void setWifi(Wifi.State s) {
         wifiState = s;
+        fitShortWifi();
         dirty = true;
     }
 
@@ -1355,6 +1364,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         for (int i = 0; i < n && i < shortRects.length; i++) {
             shortRects[i].set(96 + i * (cw + gap), 72, 96 + i * (cw + gap) + cw, 72 + ch);
         }
+        shortCardW = cw;
+        fitShortWifi();
         for (String s : new String[] {"hdmi", "settings"}) Symbols.warm(getContext(), s, 40 * k);
         tilesDirty = true;
     }
@@ -1389,11 +1400,9 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             } else Symbols.draw(getContext(), c, it.symbol, r.left + 50, cy, 40, ink);
             fx.cardT.setColor(ink);
             c.drawText(it.label == null ? "" : it.label, r.left + 84, Fx.base(y + r.top + 30, 32, fx.cardT), fx.cardT);
-            String status = it.kind == HomeApps.WIFI ? (wifiState.connected ? wifiState.label : Ui.tr("No internet")) : "";
-            if (!status.isEmpty()) {
+            if (it.kind == HomeApps.WIFI && !shortWifi.isEmpty()) {
                 fx.cardM.setColor(f > 0.01f ? Fx.alpha(Fx.INK, f) : Fx.alpha(fx.meta(), 1));
-                c.drawText(Fx.fit(status, fx.cardM, r.width() - 100), r.left + 84,
-                        Fx.base(y + r.top + 62, 26, fx.cardM), fx.cardM);
+                c.drawText(shortWifi, r.left + 84, Fx.base(y + r.top + 62, 26, fx.cardM), fx.cardM);
             }
             if (f > 0.01f) fx.ring(c, r.left, y + r.top, r.right, y + r.bottom, 18, f);
             c.restore();
@@ -1693,7 +1702,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             HomeRows.Card card = rows.card(focusRow, rows.rows[focusRow].col);
             hero.show(card, card != null && card.cont != null ? rows.match(card.cont) : null, focusRow);
             if (zone == Z_ACT) actIndex = Math.max(0, Math.min(hero.pillCount() - 1, actIndex));
-            rows.window(zone == Z_ROWS ? focusRow : HomeRows.COUNT, k);
+            rows.window(rows.has(focusRow) ? focusRow : HomeRows.COUNT, k);
         }
         shelfCounter = Ui.trf("{i} / {n}", "i", shelfIndex + 1, "n", shelf.size());
         shortCounter = Ui.trf("{i} / {n}", "i", shortIndex + 1, "n", shortItems.size());
@@ -2041,10 +2050,14 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             closeDrawer();
             retarget(false);
         } else if (zone == Z_ACT) {
-            zone = Z_ROWS;
+            if (rows.has(focusRow)) zone = Z_ROWS;
+            else if (rows.first() >= 0) { focusRow = rows.first(); zone = Z_ROWS; }
+            else if (!shelf.isEmpty()) zone = Z_SHELF;
+            else zone = Z_SHORT;
             retarget(false);
         } else if (zone == Z_SHORT) {
-            zone = Z_SHELF;
+            if (!shelf.isEmpty()) zone = Z_SHELF;
+            else if (rows.last() >= 0) { focusRow = rows.last(); zone = Z_ROWS; }
             retarget(false);
         } else if (zone == Z_TOP && (rows.first() >= 0 || !shelf.isEmpty())) {
             userMoved = true;

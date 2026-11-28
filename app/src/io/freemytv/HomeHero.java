@@ -30,7 +30,7 @@ final class HomeHero {
 
     /** One action pill (a provider, Stremio, the card's own app, or the + that adds the title to the Watchlist). */
     static class Pill {
-        String label = "", talk = "";
+        String label = "", talk = "", initial = "";
         Title.Provider provider;   // the app it opens (null: Stremio, the card itself, or the +)
         boolean primary, stremio, plus, app;
         final RectF rect = new RectF();
@@ -205,6 +205,7 @@ final class HomeHero {
     private Pill addPill(Slide s, String label, Title.Provider provider, boolean primary, boolean stremio, boolean plus) {
         Pill p = new Pill();
         p.label = plus ? "+" : Fx.fit(label, fx.actBtn, primary ? 420 : 260);
+        if (!plus) p.initial = p.label.isEmpty() ? "" : p.label.substring(0, 1).toUpperCase(Ui.locale());
         p.talk = p.label;
         p.provider = provider;
         p.primary = primary;
@@ -419,10 +420,9 @@ final class HomeHero {
                 fx.fill.setColor(Fx.alpha(fx.tone(0x1F000000, 0x38FFFFFF), a));
                 fx.rect.set(r.left + 26, cy - 17, r.left + 60, cy + 17);
                 c.drawRoundRect(fx.rect, 9, 9, fx.fill);
-                String initial = p.label.isEmpty() ? "" : p.label.substring(0, 1).toUpperCase(Ui.locale());
-                float iw = fx.actBtn.measureText(initial);
+                float iw = fx.actBtn.measureText(p.initial);
                 fx.actBtn.setColor(ink);
-                c.drawText(initial, r.left + 43 - iw / 2, Fx.base(cy - 17, 34, fx.actBtn), fx.actBtn);
+                c.drawText(p.initial, r.left + 43 - iw / 2, Fx.base(cy - 17, 34, fx.actBtn), fx.actBtn);
             }
             fx.actBtn.setColor(ink);
             c.drawText(p.label, r.left + 26 + 34 + 14, Fx.base(ACTIONS_Y, ACTIONS_H, fx.actBtn), fx.actBtn);
