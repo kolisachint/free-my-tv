@@ -48,6 +48,13 @@ def key_of(entry):
     return m.group(0) if m else None
 
 
+def norm_item(entry):
+    if isinstance(entry, dict) and 'id' not in entry and 'tmdbId' not in entry and 'tmdb' in entry:
+        kind = str(entry.get('kind', 'movie')).strip().lower()
+        return {'kind': kind, 'id': entry.get('tmdb')}
+    return entry
+
+
 def load_list(path):
     try:
         with open(path, encoding='utf-8') as f:
@@ -56,6 +63,14 @@ def load_list(path):
         return None, 'Could not read %s: %s' % (path, e)
     if not isinstance(o, dict):
         return None, '%s must hold an object with items[] and removed[].' % path
+    if isinstance(o.get('lists'), list) and o['lists']:
+        first = o['lists'][0] if isinstance(o['lists'][0], dict) else {}
+        raw = first.get('items', [])
+        if not isinstance(raw, list):
+            return None, '%s: lists[0].items must be a list.' % path
+        o = {'items': [norm_item(e) for e in raw], 'removed': o.get('removed', [])}
+    else:
+        o['items'] = [norm_item(e) for e in o.get('items', [])]
     items, removed = o.get('items', []), o.get('removed', [])
     if not isinstance(items, list) or not isinstance(removed, list):
         return None, '%s: items and removed must both be lists.' % path
@@ -91,6 +106,7 @@ def push(path):
     if err:
         print(err)
         return 1
+    print(f'{path}: {len(data.get("items", []))} listed, {len(data.get("removed", []))} held out.')
     if not check_tv():
         return 1
     # Android 11 (Fire OS 8 too) keeps adb out of other apps' Android/data folders: then through the app itself.
