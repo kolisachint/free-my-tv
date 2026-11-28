@@ -119,7 +119,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* MARK: - Rows */
 #rowsClip { position: absolute; left: 0; top: 596px; width: 1920px; height: 484px; overflow: hidden; }
-#rows { position: absolute; left: 0; top: 0; width: 1920px; height: 1900px; -webkit-transition: -webkit-transform 0.38s cubic-bezier(0.2, 0.9, 0.3, 1); transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.3, 1); }
+#rows { position: absolute; left: 0; top: 0; width: 1920px; height: 2400px; -webkit-transition: -webkit-transform 0.38s cubic-bezier(0.2, 0.9, 0.3, 1); transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .row { position: absolute; left: 0; width: 1920px; }
 .rlabel { position: absolute; left: 96px; top: 0; width: 900px; height: 48px; line-height: 48px; font-size: 38px; font-weight: 700; letter-spacing: -0.02em; }
 .rcount { position: absolute; right: 96px; top: 0; width: 300px; height: 48px; line-height: 48px; text-align: right; font-size: 30px; font-weight: 600; color: #3A3A3F; opacity: 0; }

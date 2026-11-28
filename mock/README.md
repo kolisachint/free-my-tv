@@ -17,7 +17,7 @@ Images load from the internet (metahub, Cinemeta). Offline, cards show a gradien
 | Key | Action |
 |---|---|
 | Arrows | Move focus |
-| Enter | Open details (cards) / toast (everything else) |
+| Enter | Open details (cards) / toast (everything else). On a Watchlist card, tapping Enter also shows a "Hold OK to remove" hint; holding Enter removes it |
 | Backspace or Esc | Back (closes details, then drawer) |
 | N | Day / night |
 | O | Overview: whole home on one scrolling page, each part labelled "Component: ..." (O or Esc leaves) |
@@ -38,8 +38,8 @@ Down from the Apps shelf opens the drawer. Up from its first row closes it.
 `?search` `?search=spider` `?search=xyzq` `?mic` (open Search, with a query, with no results, or already listening) `?micerr` (the next listen hears nothing: after ~2 s the hint says "Didn't catch that…" and the field goes back to the old query)
 `?search=ab` (1-2 letters: hint "Type 3 or more letters", Recent and Trending) `?voice=Mirzapur%20on%20TV` (opens Search with that transcript; " on TV" is stripped, so the box reads "Mirzapur")
 `?lowram` (lighter variant of the default: no shadows at all; same as key R) `?debug` (debug overlay, same as key D)
- `?details=movie:2` `?details=show:3` `?details=cont:0`
-`?focus=movie:5` `?focus=apps:2` (combine with `&`).
+ `?details=movie:2` `?details=show:3` `?details=cont:0` `?details=watch:0`
+`?focus=movie:5` `?focus=apps:2` `?focus=watch:2` (combine with `&`). `?nowatchlist` hides the Watchlist row (empty state).
 
 ## Components
 
@@ -52,6 +52,7 @@ Down from the Apps shelf opens the drawer. Up from its first row closes it.
 7. **Where-to-watch badges**: installed apps only (check icon), Stremio last. `INSTALLED` in `data.js` drives shelf, chips and details sheet.
 8. **Row label + position counter** ("3 / 15", only on the focused row).
 9. **Component: Continue** (row "Continue", landscape cards, max 4): last 2 clicked titles + last 2 Stremio in-progress, newest first. Cards show the TITLE ONLY (no app badge, no "Opened…" / "S2 E5" / "min left" lines, no progress bar). Pressing Enter on a title card in Movies or Shows pushes that title to the front of the clicked part (in memory, this session). Launches from the details sheet (Watch or an installed way to watch, also from Search) are also recorded in `localStorage` key `mock.recent` as `{id, kind, title, app, at}`, newest first, de-duplicated by title, max 20, seeded on first load (a Netflix movie, a Prime show); they count as clicked titles too. A clicked card reopens the details sheet; a Stremio card toasts "Resuming in Stremio". Row hidden when empty or with `?nocontinue`.
+9b. **Component: Watchlist** (row "Watchlist", landscape cards, 8 saved titles, mixed movies + shows): same cards, hero and details as Movies / Shows. Enter opens details (and toasts the hold hint once); holding Enter (key repeat) removes the card with a toast, in memory this session. Row hidden when empty (`?nowatchlist` forces the empty state).
 10. **Media card** (landscape, 15 movies, 15 shows): image, title, year · IMDb.
 11. **Card fallback**: gradient + title when an image fails.
 12. **Focus treatment**: scale 1.08 + thick border + outer outline.

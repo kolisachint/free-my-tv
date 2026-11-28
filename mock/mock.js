@@ -1,15 +1,15 @@
 /*
  * Free My TV: home mock logic. Plain ES5, no frameworks. Keys: arrows, Enter, Backspace/Esc (Back),
- * N = day/night, R = low-RAM. URL flags: ?night ?lowram ?drawer ?details=movie:0|show:2|cont:1 ?focus=show:3
+ * N = day/night, R = low-RAM. URL flags: ?night ?lowram ?drawer ?details=movie:0|show:2|cont:1|watch:0 ?focus=show:3|watch:2
  */
 var FLAGS = {};
 location.search.replace(/^\?/, '').split('&').forEach(function (p) { if (p) { var a = p.split('='); FLAGS[a[0]] = a[1] || '1'; } });
 if (FLAGS.norecent) { try { localStorage.setItem('mock.recent', '[]'); } catch (e) {} }
-var NOCONT = !!FLAGS.nocontinue, FIRST = NOCONT ? 1 : 0;
+var NOCONT = !!FLAGS.nocontinue, NOWATCH = !!FLAGS.nowatchlist, FIRST = NOCONT ? 1 : 0;
 var $ = function (id) { return document.getElementById(id); };
 var stage = $('stage');
 var SYM = '../app/assets/symbols/';
-var ROW_TOPS = [0, 430, 830, 1230];
+var ROW_TOPS = [0, 430, 830, 1230, 1630];
 
 function E(tag, cls, parent, text, css) {
   var e = document.createElement(tag);
@@ -101,7 +101,7 @@ function firstInstalled(it) {
 }
 
 /* MARK: - State */
-var S = { zone: 'rows', row: 0, cols: [0, 0, 0, 0], top: 0, dr: 0, dc: 0, night: false, lowram: false, det: null, hero: null, heroSlot: 0, heroPic: null, picSlot: 1, heroT: 0 };
+var S = { zone: 'rows', row: 0, cols: [0, 0, 0, 0, 0], top: 0, dr: 0, dc: 0, night: false, lowram: false, det: null, hero: null, heroSlot: 0, heroPic: null, picSlot: 1, heroT: 0 };
 var rows = [], topEls = [], drawerEls = [[], []];
 
 /* MARK: - Top bar */
@@ -200,6 +200,34 @@ function refreshCont() {
   d.el.style.display = (NOCONT || !d.items.length) ? 'none' : '';
   updateWindow();
 }
+// Watchlist: ~8 saved titles, mixed movies + shows, same {item} shape as Movies/Shows rows.
+var WATCHLIST = null;
+function getWatch() {
+  if (WATCHLIST) return WATCHLIST;
+  if (NOWATCH) WATCHLIST = [];
+  else WATCHLIST = [MOVIES[1], SHOWS[4], MOVIES[3], SHOWS[8], MOVIES[9], SHOWS[11], MOVIES[13], SHOWS[5]];
+  return WATCHLIST;
+}
+function refreshWatch() {
+  var d = rows[1];
+  d.strip.innerHTML = ''; d.els = [];
+  d.items = getWatch().map(function (m) { return { item: m }; });
+  fillCards(d, 1);
+  d.el.style.display = d.items.length ? '' : 'none';
+  S.cols[1] = d.items.length ? Math.min(S.cols[1], d.items.length - 1) : 0;
+  updateWindow();
+}
+function removeWatch(x) {
+  var i = getWatch().indexOf(x.item);
+  if (i < 0) return;
+  getWatch().splice(i, 1);
+  toast('Removed "' + x.item.name + '" from Watchlist (mock)');
+  if (S.cols[1] >= getWatch().length) S.cols[1] = Math.max(0, getWatch().length - 1);
+  refreshWatch();
+  var nr = getWatch().length ? 1 : FIRST;
+  while (nr < rows.length - 1 && (rows[nr].el.style.display === 'none' || !rows[nr].items.length)) nr++;
+  setFocus('rows', nr, S.cols[nr] || 0);
+}
 function fillCards(d, r) {
   d.items.forEach(function (x, i) {
     var c = E('div', 'card', d.strip, null, 'left:' + (96 + i * d.pitch) + 'px;width:' + d.w + 'px');
@@ -217,6 +245,7 @@ function buildRows() {
   var host = $('rows');
   var defs = [
     { title: 'Continue', kind: 'cont', items: contItems(), w: 412, h: 232, pitch: 440 },
+    { title: 'Watchlist', kind: 'watch', items: getWatch().map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
     { title: 'Movies', kind: 'movie', items: MOVIES.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
     { title: 'Shows', kind: 'show', items: SHOWS.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
     { title: 'Apps', kind: 'apps', items: APPS.map(function (a) { return { app: a }; }) }
@@ -336,7 +365,7 @@ function setDrawerFocus() {
   drawerEls[S.dr][S.dc].classList.add('focus');
 }
 function openDrawer() { S.zone = 'drawer'; S.dr = 0; S.dc = 0; stage.classList.add('drawer-open'); clearFocus(); setDrawerFocus(); }
-function closeDrawer() { stage.classList.remove('drawer-open'); setFocus('rows', 3); }
+function closeDrawer() { stage.classList.remove('drawer-open'); setFocus('rows', rows.length - 1); }
 
 /* MARK: - Details sheet */
 var lastDetItem = null;
@@ -403,12 +432,17 @@ function detFocus(i) {
   var d = S.det; d.idx = i;
   d.els.forEach(function (e, k) { if (k === i) e.classList.add('focus'); else e.classList.remove('focus'); });
 }
+function skipHidden(r, dir) {
+  while (r > FIRST && r < rows.length && (rows[r].el.style.display === 'none' || !rows[r].items.length)) r += dir;
+  return Math.max(FIRST, Math.min(rows.length - 1, r));
+}
 function detAct() { S.det.acts[S.det.idx](); }
 function closeDetails() {
   var b = S.det.back; S.det = null;
   stage.classList.remove('sheet-open');
   if (b[0] === 'search') { S.zone = 'search'; applyFocus(); return; }
   if (b[0] === 0 && !NOCONT) { var cur = rows[0].items[b[1]]; if (!cur || cur.item !== lastDetItem) b[1] = 0; }
+  if (typeof b[0] === 'number' && rows[b[0]] && b[1] != null && b[1] >= rows[b[0]].items.length) b[1] = 0;
   setFocus('rows', b[0], b[1]);
 }
 
@@ -419,7 +453,7 @@ function activate() {
     if (d.kind === 'apps') toast('Opens ' + d.items[c].app.name + ' (mock)');
     else if (d.items[c].cont) toast('Resuming in Stremio');
     else {
-      if (d.kind === 'movie' || d.kind === 'show') pushClicked(d.items[c].item);
+      if (d.kind === 'movie' || d.kind === 'show' || d.kind === 'watch') pushClicked(d.items[c].item);
       openDetails(S.row, c);
     }
   } else if (S.zone === 'search') searchAct();
@@ -438,8 +472,8 @@ function move(dx, dy) {
   } else if (z === 'rows') {
     var d = rows[S.row];
     if (dx) setFocus('rows', S.row, Math.max(0, Math.min(d.items.length - 1, S.cols[S.row] + dx)));
-    else if (dy < 0) { if (S.row === FIRST) setFocus('top', S.top); else setFocus('rows', S.row - 1); }
-    else if (dy > 0) { if (S.row === 3) openDrawer(); else setFocus('rows', S.row + 1); }
+    else if (dy < 0) { if (S.row === FIRST) setFocus('top', S.top); else setFocus('rows', skipHidden(S.row - 1, -1)); }
+    else if (dy > 0) { if (S.row === rows.length - 1) openDrawer(); else setFocus('rows', skipHidden(S.row + 1, 1)); }
   } else if (z === 'drawer') {
     if (dx) S.dc = Math.max(0, Math.min(drawerEls[S.dr].length - 1, S.dc + dx));
     else if (dy > 0 && S.dr === 0) { S.dr = 1; S.dc = Math.min(S.dc, 2); }
@@ -477,7 +511,13 @@ function onKey(e) {
   else if (k === 'ArrowRight') move(1, 0);
   else if (k === 'ArrowUp') move(0, -1);
   else if (k === 'ArrowDown') move(0, 1);
-  else if (k === 'Enter') activate();
+  else if (k === 'Enter') {
+    if (S.zone === 'rows' && rows[S.row] && rows[S.row].kind === 'watch') {
+      if (e.repeat) { removeWatch(rows[S.row].items[S.cols[S.row]]); }
+      else { toast('Hold OK to remove from Watchlist (mock)'); activate(); }
+    }
+    else activate();
+  }
   else if (k === 'Backspace' || k === 'Escape') back();
   else if (k === 'n' || k === 'N') { setNight(!S.night); toast(S.night ? 'Night look' : 'Day look'); }
   else if (k === 'r' || k === 'R') { setLow(!S.lowram); toast(S.lowram ? 'No shadows at all (lighter variant)' : 'Single soft shadow (default)'); }
@@ -575,8 +615,8 @@ function buildOverview() {
   var box = $('ov');
   box.innerHTML = '';
   var wrap = E('div', 'ovwrap', box), y = 0;
-  var nm = [rows[1].items.length, rows[2].items.length];
-  var heroItem = rows[1].items[0].item;
+  var nm = [rows[2].items.length, rows[3].items.length];
+  var heroItem = rows[2].items[0].item;
   sec(wrap, 'Top bar (clock + 4 round buttons: Search \u00B7 Inputs \u00B7 Wi-Fi \u00B7 Settings, each with a label under it)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
   sec(wrap, 'Hero (follows focus: backdrop, title, meta, overview, installed-app badges)', 600, function (b) {
     var hs = E('div', 'hslide on', b), ht = E('div', 'htext on', b);
@@ -586,10 +626,11 @@ function buildOverview() {
     var c = rows[0].el.cloneNode(true); stripFocus(c); loadClone(c); c.style.top = '0px';
     c.querySelector('.strip').style.webkitTransform = c.querySelector('.strip').style.transform = 'none'; c.className = 'row'; b.appendChild(c);
   });
-  sec(wrap, 'Movies row (' + nm[0] + ' cards, shown wrapped)', 80 + Math.ceil(nm[0] / 8) * 210 + 20, function (b) { wrapCards(b, rows[1], 'Movies'); });
-  sec(wrap, 'Shows row (' + nm[1] + ' cards, shown wrapped)', 80 + Math.ceil(nm[1] / 8) * 210 + 20, function (b) { wrapCards(b, rows[2], 'Shows'); });
-  sec(wrap, 'App shelf (' + rows[3].items.length + ' installed apps)', 300, function (b) {
-    var c = rows[3].el.cloneNode(true); stripFocus(c); c.style.top = '0px'; c.className = 'row'; b.appendChild(c);
+  sec(wrap, 'Watchlist (' + rows[1].items.length + ' saved titles, mixed movies + shows; hidden when empty)', 80 + Math.ceil(rows[1].items.length / 8) * 210 + 20, function (b) { wrapCards(b, rows[1], 'Watchlist'); });
+  sec(wrap, 'Movies row (' + nm[0] + ' cards, shown wrapped)', 80 + Math.ceil(nm[0] / 8) * 210 + 20, function (b) { wrapCards(b, rows[2], 'Movies'); });
+  sec(wrap, 'Shows row (' + nm[1] + ' cards, shown wrapped)', 80 + Math.ceil(nm[1] / 8) * 210 + 20, function (b) { wrapCards(b, rows[3], 'Shows'); });
+  sec(wrap, 'App shelf (' + rows[4].items.length + ' installed apps)', 300, function (b) {
+    var c = rows[4].el.cloneNode(true); stripFocus(c); c.style.top = '0px'; c.className = 'row'; b.appendChild(c);
   });
   sec(wrap, 'Drawer (Inputs + Shortcuts; opens with Down from the shelf)', 560, function (b) {
     var inner = E('div', 'ovdr', b);
@@ -598,7 +639,7 @@ function buildOverview() {
   });
   sec(wrap, 'Details sheet (one static example: Enter on any card)', 1080, function (b) {
     var sz = S.zone, sd = S.det;
-    openDetails(1, 2);
+    openDetails(2, 2);
     var p = $('sheetPanel').cloneNode(true); stripFocus(p);
     b.appendChild(p);
     S.det = sd; S.zone = sz; stage.classList.remove('sheet-open'); $('sheet').innerHTML = '';
@@ -658,11 +699,13 @@ buildTop(); buildRows(); buildDrawer(); fit();
   if (f.night) setNight(true);
   if (f.lowram) setLow(true);
   if (f.debug) toggleDebug();
-  var kinds = { cont: 0, movie: 1, show: 2, apps: 3 };
-  setFocus('rows', FIRST, 0);
+  var kinds = { cont: 0, watch: 1, movie: 2, show: 3, apps: 4 };
+  var start = FIRST;
+  while (start < rows.length - 1 && (rows[start].el.style.display === 'none' || !rows[start].items.length)) start++;
+  setFocus('rows', start, 0);
   if (f.focus) { var a = f.focus.split(':'); setFocus('rows', kinds[a[0]], +a[1]); }
   if (f.details) { var b = f.details.split(':'); setFocus('rows', kinds[b[0]], +b[1]); openDetails(kinds[b[0]], +b[1]); }
-  if (f.drawer) { setFocus('rows', 3, 0); openDrawer(); }
+  if (f.drawer) { setFocus('rows', rows.length - 1, 0); openDrawer(); }
   if (f.overview) document.addEventListener('DOMContentLoaded', enterOverview);
   grab();
 })();
