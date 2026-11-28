@@ -102,7 +102,7 @@ function buildSearch() {
 }
 function addKey(kb, label, val, r, c, span) {
   var w = span * 84 + (span - 1) * 8;
-  var el = E('div', 'skey glass', kb, label, 'left:' + (c * 92) + 'px;top:' + (r * 92) + 'px;width:' + w + 'px;line-height:84px');
+  var el = E('div', 'skey glass', kb, label, 'left:' + (c * 92) + 'px;top:' + (r * 92) + 'px;width:' + w + 'px;line-height:67px');
   if (span > 1) el.style.fontSize = '30px';
   ring(el, w, 84, 28);
   var k = { el: el, r: r, c: c, s: span, val: val };
@@ -237,7 +237,7 @@ function renderSearch() {
         el.style.background = x.app.bg;
         E('div', 'shtag', el, label + (n === 0 ? '' : ''), 'top:40px;left:36px');
         E('div', 'shtt clip1', el, x.app.name, 'top:30px;left:260px;height:60px;line-height:60px');
-        E('div', 'shmeta clip1', el, 'Open app', 'top:30px;left:700px;width:360px;text-align:right;line-height:60px;height:60px;font-size:30px');
+        E('div', 'shmeta clip1', el, 'Open app', 'top:30px;left:700px;width:360px;text-align:right;line-height:60px;height:60px;font-size:24px');
         ring(el, 1104, 120, 36);
         act = function () { toast('Opening ' + x.app.name); };
       } else {

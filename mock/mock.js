@@ -263,7 +263,7 @@ function buildRows() {
       d.items.forEach(function (x, i) {
         var t = E('div', 'tile', d.strip, null, 'left:' + (92 + i * 220) + 'px;top:112px;background:' + x.app.bg);
         t.setAttribute('data-dark', x.app.name === 'Apple TV' ? '1' : '0');
-        E('div', 'nm', t, x.app.name, x.app.name.length > 9 ? 'font-size:25px' : '');
+        E('div', 'nm', t, x.app.name, x.app.name.length > 9 ? 'font-size:24px' : '');
         ring(t, 196, 126, 30);
         t.onclick = function () { setFocus('rows', r, i); toast('Opens ' + x.app.name + ' (mock)'); };
         d.els.push(t);
@@ -362,7 +362,7 @@ function buildDrawer() {
   function mk(def, r, i, y, off) {
     var t = E('div', 'dtile glass' + (off ? ' off' : ''), dr, null, 'left:' + (96 + i * 328) + 'px;top:' + y + 'px');
     if (def[0] === 'wifi') paintWifi(wifiIcon(t)); else sym(t, def[0]);
-    E('div', 'nm', t, def[1], (def[1].length > 11 ? 'font-size:26px;' : '') + (def[2] ? '' : 'top:55px'));
+    E('div', 'nm', t, def[1], (def[1].length > 11 ? 'font-size:24px;' : '') + (def[2] ? '' : 'top:55px'));
     if (def[2]) E('div', 'st', t, def[2]);
     ring(t, 300, 150, 34);
     t.onclick = function () { S.dr = r; S.dc = i; setDrawerFocus(); toast(off ? def[1] + ' has no signal' : def[1] + ' (mock)'); };
@@ -656,7 +656,7 @@ function buildOverview() {
   });
   sec(wrap, 'Search (full screen: query field + mic chip, TV keyboard, best match, results row, apps row). Example query: spider', 1080, function (b) {
     b.appendChild(searchSnapshot('spider'));
-    E('div', 'ovnote', b, 'Other search states: empty query (Recent searches + Trending chips), no results (message + Trending), mic (Listening... with level bars). Open with S or /, mic with M.', 'top:auto;bottom:10px;left:96px;width:1500px;font-size:26px;line-height:34px;background:#1D1D1F;color:#fff;padding:6px 16px;border-radius:12px;z-index:5');
+    E('div', 'ovnote', b, 'Other search states: empty query (Recent searches + Trending chips), no results (message + Trending), mic (Listening... with level bars). Open with S or /, mic with M.', 'top:auto;bottom:10px;left:96px;width:1500px;font-size:24px;line-height:35px;background:#1D1D1F;color:#fff;padding:6px 16px;border-radius:12px;z-index:5');
   });
   sec(wrap, 'State: Continue row hidden (?nocontinue)' + (NOCONT ? ' [active now]' : ''), 130, function (b) {
     E('div', 'ovnote', b, 'With ?nocontinue the Continue row is not built, the first focus lands on Movies, and Up from Movies wraps to the Shortcuts row at the bottom.');
