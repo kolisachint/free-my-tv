@@ -9,7 +9,7 @@ var NOCONT = !!FLAGS.nocontinue, NOWATCH = !!FLAGS.nowatchlist, FIRST = NOCONT ?
 var $ = function (id) { return document.getElementById(id); };
 var stage = $('stage');
 var SYM = '../app/assets/symbols/';
-var ROW_TOPS = [0, 430, 830, 1230, 1630];
+var ROW_TOPS = [0, 430, 830, 1230, 1630, 2030];
 
 function E(tag, cls, parent, text, css) {
   var e = document.createElement(tag);
@@ -55,7 +55,7 @@ function stripTx(d, c) {
 /* Focused row: visible cards +-1; the rows next to it keep 2 cards; every other row is unloaded. */
 function updateWindow() {
   rows.forEach(function (d, r) {
-    if (d.kind === 'apps') return;
+    if (d.kind === 'apps' || d.kind === 'short') return;
     var n = d.items.length, c = S.cols[r], lo = -1, hi = -1, dist = Math.abs(r - S.row);
     if (dist === 0) {
       var tx = stripTx(d, c), j;   // every card that is on screen, plus 1 either side
@@ -101,34 +101,32 @@ function firstInstalled(it) {
 }
 
 /* MARK: - State */
-var S = { zone: 'rows', row: 0, cols: [0, 0, 0, 0, 0], top: 0, dr: 0, dc: 0, night: false, lowram: false, det: null, hero: null, heroSlot: 0, heroPic: null, picSlot: 1, heroT: 0 };
-var rows = [], topEls = [], drawerEls = [[], []];
+var S = { zone: 'rows', row: 0, cols: [0, 0, 0, 0, 0, 0], dr: 0, dc: 0, night: false, lowram: false, det: null, hero: null, heroSlot: 0, heroPic: null, picSlot: 1, heroT: 0 };
+var rows = [], drawerEls = [[], []];
 
-/* MARK: - Top bar */
+/* MARK: - Top bar: clock only. The old round buttons now live in the
+   Shortcuts row at the bottom of the page (same 4 actions). */
 function buildTop() {
   var tb = $('topbar');
   E('div', null, tb).id = 'clockT';
   E('div', null, tb).id = 'clockD';
-  var defs = [['search', 'Search'], ['hdmi', 'Inputs'], ['wifi', ''], ['settings', 'Settings']];
-  defs.forEach(function (d, i) {
-    var b = E('div', 'round glass', tb, null, 'left:' + (1324 + i * 144) + 'px');
-    if (d[0] === 'search') magIcon(b); else if (d[0] === 'wifi') wifiIcon(b); else sym(b, d[0]);
-    E('div', 'tip clip1', b, d[1]);
-    ring(b, 68, 68, 43);
-    b.onclick = function () { setFocus('top', i); topAct(i); };
-    topEls.push(b);
-  });
-  setWifi(!!FLAGS.offline);
   tick(); setInterval(tick, 20000);
 }
 /* Wi-Fi: 4 signal bars (3 lit) drawn in CSS; offline = faint bars + slash, and the label says "No internet" */
 var WIFI = { name: 'Home-5G', bars: 3, off: false };
 function wifiIcon(parent, lit) { var w = E('div', 'wifi', parent); for (var i = 0; i < 4; i++) E('i', i < (lit || 0) ? 'wb on' : 'wb', w); E('b', 'wslash', w); return w; }
+/* Short labels for the Shortcuts row Wi-Fi card. */
+function wifiShortLabel() { return WIFI.off ? 'No internet' : WIFI.name; }
+function paintShortWifi() {
+  rows.forEach(function (d) {
+    if (d.kind !== 'short' || !d.wifiNm) return;
+    paintWifi(d.els[2].querySelector('.wifi'));
+    d.wifiNm.textContent = wifiShortLabel();
+  });
+}
 function setWifi(off) {
   WIFI.off = off;
-  var b = topEls[2]; if (!b) return;
-  paintWifi(b.querySelector('.wifi'));
-  b.querySelector('.tip').textContent = off ? 'No internet' : WIFI.name;
+  paintShortWifi();
   if (drawerEls[1] && drawerEls[1][0]) paintWifi(drawerEls[1][0].querySelector('.wifi'));
 }
 function paintWifi(w) {
@@ -136,6 +134,7 @@ function paintWifi(w) {
   for (i = 0; i < 4; i++) bars[i].className = 'wb' + (!WIFI.off && i < WIFI.bars ? ' on' : '');
   w.querySelector('.wslash').style.display = WIFI.off ? 'block' : 'none';
 }
+/* Shortcuts row actions (moved down from the old top bar). */
 function topAct(i) {
   if (i === 0) { openSearch(); return; }
   toast(['', 'HDMI Inputs (mock)', WIFI.off ? 'Opening Wi-Fi settings (no internet)' : 'Opening Wi-Fi settings', 'Settings (mock)'][i]);
@@ -248,7 +247,8 @@ function buildRows() {
     { title: 'Watchlist', kind: 'watch', items: getWatch().map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
     { title: 'Movies', kind: 'movie', items: MOVIES.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
     { title: 'Shows', kind: 'show', items: SHOWS.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
-    { title: 'Apps', kind: 'apps', items: APPS.map(function (a) { return { app: a }; }) }
+    { title: 'Apps', kind: 'apps', items: APPS.map(function (a) { return { app: a }; }) },
+    { title: 'Shortcuts', kind: 'short', items: [{ icon: 'search', name: 'Search' }, { icon: 'hdmi', name: 'Inputs' }, { icon: 'wifi', name: 'Wi-Fi' }, { icon: 'settings', name: 'Settings' }] }
   ];
   defs.forEach(function (d, r) {
     var row = E('div', 'row', host, null, 'top:' + ROW_TOPS[r] + 'px');
@@ -268,6 +268,21 @@ function buildRows() {
         t.onclick = function () { setFocus('rows', r, i); toast('Opens ' + x.app.name + ' (mock)'); };
         d.els.push(t);
       });
+    } else if (d.kind === 'short') { // slim shortcut cards (the old top-bar actions)
+      d.els = [];
+      E('div', 'glass', d.strip, null, 'position:absolute;left:60px;top:72px;width:1800px;height:176px;border-radius:48px');
+      for (i = 0; i < d.items.length; i++) {
+        var sc = E('div', 'scard glass', d.strip, null, 'left:' + (92 + i * 328) + 'px');
+        var ic;
+        if (d.items[i].icon === 'search') ic = magIcon(sc); else if (d.items[i].icon === 'wifi') ic = wifiIcon(sc); else ic = sym(sc, d.items[i].icon);
+        ic.style.left = '26px'; ic.style.top = '28px';
+        if (ic.classList.contains('sym')) { ic.style.width = '40px'; ic.style.height = '40px'; }
+        var nm = E('div', 'nm clip1', sc, d.items[i].icon === 'wifi' ? wifiShortLabel() : d.items[i].name);
+        ring(sc, 300, 96, 32);
+        sc.onmouseenter = (function (r, c) { return function () { setFocus('rows', r, c); }; })(r, i);
+        sc.onclick = (function (r, c) { return function () { setFocus('rows', r, c); activate(); }; })(r, i);
+        d.els.push(sc); d.items[i].el = sc; if (d.items[i].icon === 'wifi') d.wifiNm = nm;
+      }
     } else {
       fillCards(d, r);
     }
@@ -316,19 +331,17 @@ function fillHeroText(ht, it) {
 
 /* MARK: - Focus */
 function clearFocus() {
-  topEls.forEach(function (e) { e.classList.remove('focus'); });
   rows.forEach(function (d) { d.els.forEach(function (e) { e.classList.remove('focus'); }); d.el.classList.remove('on'); });
 }
 function setFocus(zone, a, b) {
   clearFocus();
   S.zone = zone;
-  if (zone === 'top') { S.top = a; topEls[a].classList.add('focus'); }
   if (zone === 'rows') {
     S.row = a; if (b != null) S.cols[a] = b;
     var d = rows[a], c = S.cols[a];
     d.els[c].classList.add('focus'); d.el.classList.add('on');
     d.count.textContent = (c + 1) + ' / ' + d.items.length;
-    if (d.kind !== 'apps') {
+    if (d.kind !== 'apps' && d.kind !== 'short') {
       var tx = stripTx(d, c);
       d.strip.style.webkitTransform = d.strip.style.transform = 'translateX(' + tx + 'px)';
       setHero(d.items[c].item);
@@ -451,13 +464,13 @@ function activate() {
   if (S.zone === 'rows') {
     var d = rows[S.row], c = S.cols[S.row];
     if (d.kind === 'apps') toast('Opens ' + d.items[c].app.name + ' (mock)');
+    else if (d.kind === 'short') topAct(c);
     else if (d.items[c].cont) toast('Resuming in Stremio');
     else {
       if (d.kind === 'movie' || d.kind === 'show' || d.kind === 'watch') pushClicked(d.items[c].item);
       openDetails(S.row, c);
     }
   } else if (S.zone === 'search') searchAct();
-  else if (S.zone === 'top') topAct(S.top);
   else if (S.zone === 'drawer') {
     var t = drawerEls[S.dr][S.dc];
     var nm = t.querySelector('.nm').textContent;
@@ -466,13 +479,10 @@ function activate() {
 }
 function move(dx, dy) {
   var z = S.zone;
-  if (z === 'top') {
-    if (dx) setFocus('top', Math.max(0, Math.min(3, S.top + dx)));
-    else if (dy > 0) setFocus('rows', FIRST);
-  } else if (z === 'rows') {
+  if (z === 'rows') {
     var d = rows[S.row];
     if (dx) setFocus('rows', S.row, Math.max(0, Math.min(d.items.length - 1, S.cols[S.row] + dx)));
-    else if (dy < 0) { if (S.row === FIRST) setFocus('top', S.top); else setFocus('rows', skipHidden(S.row - 1, -1)); }
+    else if (dy < 0) { if (S.row !== FIRST) setFocus('rows', skipHidden(S.row - 1, -1)); }
     else if (dy > 0) { if (S.row === rows.length - 1) openDrawer(); else setFocus('rows', skipHidden(S.row + 1, 1)); }
   } else if (z === 'drawer') {
     if (dx) S.dc = Math.max(0, Math.min(drawerEls[S.dr].length - 1, S.dc + dx));
@@ -490,7 +500,6 @@ function back() {
   if (S.zone === 'search') { if (MIC) { cancelMic(); } else closeSearch(); }
   else if (S.zone === 'details') closeDetails();
   else if (S.zone === 'drawer') closeDrawer();
-  else if (S.zone === 'top') setFocus('rows', S.row);
   else toast('Back: already on Home');
 }
 function setNight(on) { S.night = on; stage.classList.toggle('night', on); document.body.classList.toggle('nightbody', on); }
@@ -523,8 +532,8 @@ function onKey(e) {
   else if (k === 'r' || k === 'R') { setLow(!S.lowram); toast(S.lowram ? 'No shadows at all (lighter variant)' : 'Single soft shadow (default)'); }
   else if (k === 'd' || k === 'D') toggleDebug();
   else if (k === 'o' || k === 'O') enterOverview();
-  else if ((k === 's' || k === 'S' || k === '/') && (S.zone === 'rows' || S.zone === 'top')) openSearch();
-  else if ((k === 'm' || k === 'M') && (S.zone === 'rows' || S.zone === 'top')) { openSearch(); startMic(); }
+  else if ((k === 's' || k === 'S' || k === '/') && S.zone === 'rows') openSearch();
+  else if ((k === 'm' || k === 'M') && S.zone === 'rows') { openSearch(); startMic(); }
   else if (k === 'w' || k === 'W') { setWifi(!WIFI.off); toast(WIFI.off ? 'Wi-Fi: no internet' : 'Wi-Fi: connected to ' + WIFI.name); }
   else if (k === 'h' || k === 'H') $('hint').classList.toggle('off');
   else used = false;
@@ -552,8 +561,7 @@ window.addEventListener('mousemove', function (e) {
   mx = e.clientX; my = e.clientY;
   var t = e.target, i, r;
   while (t && t !== document.body) {
-    if (S.zone === 'top') { i = topEls.indexOf(t); if (i >= 0) { if (S.top !== i) setFocus('top', i); return; } }
-    else if (S.zone === 'rows') for (r = 0; r < rows.length; r++) { i = rows[r].els.indexOf(t); if (i >= 0) { if (S.row !== r || S.cols[r] !== i) setFocus('rows', r, i); return; } }
+    if (S.zone === 'rows') for (r = 0; r < rows.length; r++) { i = rows[r].els.indexOf(t); if (i >= 0) { if (S.row !== r || S.cols[r] !== i) setFocus('rows', r, i); return; } }
     else if (S.zone === 'drawer') for (r = 0; r < 2; r++) { i = drawerEls[r].indexOf(t); if (i >= 0) { S.dr = r; S.dc = i; setDrawerFocus(); return; } }
     else if (S.zone === 'details') { i = S.det.els.indexOf(t); if (i >= 0) { detFocus(i); return; } }
     t = t.parentNode;
@@ -593,6 +601,7 @@ function loadClone(el) {
   var l = el.querySelectorAll('.img[data-src]'), i, im;
   for (i = 0; i < l.length; i++) if (!l[i].querySelector('img')) { im = document.createElement('img'); im.src = l[i].getAttribute('data-src'); l[i].insertBefore(im, l[i].firstChild.nextSibling); }
 }
+function rowByKind(k) { for (var i = 0; i < rows.length; i++) if (rows[i].kind === k) return rows[i]; return rows[rows.length - 1]; }
 function stripFocus(el) {
   var f = el.querySelectorAll('.focus'), i;
   for (i = 0; i < f.length; i++) f[i].classList.remove('focus');
@@ -617,7 +626,7 @@ function buildOverview() {
   var wrap = E('div', 'ovwrap', box), y = 0;
   var nm = [rows[2].items.length, rows[3].items.length];
   var heroItem = rows[2].items[0].item;
-  sec(wrap, 'Top bar (clock + 4 round buttons: Search \u00B7 Inputs \u00B7 Wi-Fi \u00B7 Settings, each with a label under it)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
+  sec(wrap, 'Top bar (clock only; the old round buttons moved to the Shortcuts row)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
   sec(wrap, 'Hero (follows focus: backdrop, title, meta, overview, installed-app badges)', 600, function (b) {
     var hs = E('div', 'hslide on', b), ht = E('div', 'htext on', b);
     fillHero(hs, ht, heroItem);
@@ -630,9 +639,12 @@ function buildOverview() {
   sec(wrap, 'Movies row (' + nm[0] + ' cards, shown wrapped)', 80 + Math.ceil(nm[0] / 8) * 210 + 20, function (b) { wrapCards(b, rows[2], 'Movies'); });
   sec(wrap, 'Shows row (' + nm[1] + ' cards, shown wrapped)', 80 + Math.ceil(nm[1] / 8) * 210 + 20, function (b) { wrapCards(b, rows[3], 'Shows'); });
   sec(wrap, 'App shelf (' + rows[4].items.length + ' installed apps)', 300, function (b) {
-    var c = rows[4].el.cloneNode(true); stripFocus(c); c.style.top = '0px'; c.className = 'row'; b.appendChild(c);
+    var c = rowByKind('apps').el.cloneNode(true); stripFocus(c); c.style.top = '0px'; c.className = 'row'; b.appendChild(c);
   });
-  sec(wrap, 'Drawer (Inputs + Shortcuts; opens with Down from the shelf)', 560, function (b) {
+  sec(wrap, 'Shortcuts row (Search \u00B7 Inputs \u00B7 Wi-Fi \u00B7 Settings; the old top-bar actions, keyboard-focusable)', 300, function (b) {
+    var c = rowByKind('short').el.cloneNode(true); stripFocus(c); c.style.top = '0px'; c.className = 'row'; b.appendChild(c);
+  });
+  sec(wrap, 'Drawer (Inputs + Shortcuts; opens with Down from the Shortcuts row)', 560, function (b) {
     var inner = E('div', 'ovdr', b);
     var c = $('drawer').cloneNode(true); c.removeAttribute('id'); stripFocus(c); c.style.cssText = 'position:absolute;left:0;top:-420px;width:1920px;height:1080px';
     inner.appendChild(c);
@@ -649,7 +661,7 @@ function buildOverview() {
     E('div', 'ovnote', b, 'Other search states: empty query (Recent searches + Trending chips), no results (message + Trending), mic (Listening... with level bars). Open with S or /, mic with M.', 'top:auto;bottom:10px;left:96px;width:1500px;font-size:26px;line-height:34px;background:#1D1D1F;color:#fff;padding:6px 16px;border-radius:12px;z-index:5');
   });
   sec(wrap, 'State: Continue row hidden (?nocontinue)' + (NOCONT ? ' [active now]' : ''), 130, function (b) {
-    E('div', 'ovnote', b, 'With ?nocontinue the Continue row is not built, the first focus lands on Movies, and Up from Movies goes to the top bar.');
+    E('div', 'ovnote', b, 'With ?nocontinue the Continue row is not built, the first focus lands on Movies, and Up from Movies stays (the top buttons now live in the Shortcuts row at the bottom).');
   });
   sec(wrap, 'Debug overlay (D / ?debug): top-left panel, not drawn here', 90, function () {});
   sec(wrap, 'Hint strip + toast: bottom-right keys, bottom-centre pill (not drawn here)', 90, function () {});
@@ -698,8 +710,9 @@ buildTop(); buildRows(); buildDrawer(); fit();
   var f = FLAGS;
   if (f.night) setNight(true);
   if (f.lowram) setLow(true);
+  if (f.offline) setWifi(true);
   if (f.debug) toggleDebug();
-  var kinds = { cont: 0, watch: 1, movie: 2, show: 3, apps: 4 };
+  var kinds = {}; rows.forEach(function (d, i) { kinds[d.kind] = i; }); kinds.movie = kinds.movie != null ? kinds.movie : 2; kinds.show = kinds.show != null ? kinds.show : 3;
   var start = FIRST;
   while (start < rows.length - 1 && (rows[start].el.style.display === 'none' || !rows[start].items.length)) start++;
   setFocus('rows', start, 0);
