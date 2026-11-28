@@ -1330,7 +1330,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private void layoutShelf() {
         int n = Math.min(shelf.size(), shelfVisible);
         float pad = SHELF_PAD * k, gap = TILE_GAP * k;
-        float full = (CONTENT_R - MARGIN) * k;
+        // The glass's outer edges line up with the rows and labels (x 96 to 1824), not past them.
+        float full = (1824 - 96 - 2 * SHELF_PAD) * k;
         // Tiles in the TV banners' own 16:9, so an app's art is never stretched; never taller than L_TILE_H. The glass
         // keeps its bottom edge, so with more apps it only gets lower.
         float tw = Math.min(L_TILE_H * 16f / 9 * k, (full - Math.max(0, n - 1) * gap) / Math.max(1, n));
