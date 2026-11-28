@@ -636,8 +636,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         boolean changed = moving || dirty || tilesDirty || drawerDirty || gridDirty || motionDirty;
         dirty = tilesDirty = drawerDirty = gridDirty = motionDirty = false;
         if (changed) invalidate();
-        boolean busy = moving || sheetOpen || drawerOpen || sheet.value > 0.001f || drawer.value > 0.001f || toast != null
-                || !toasts.isEmpty() || debug;
+        // An open drawer or sheet that has stopped moving is idle too (it was a callback every vsync, 2-3% CPU, for nothing).
+        boolean busy = moving || toast != null || !toasts.isEmpty() || debug;
         idle = !busy;
         if (busy) Choreographer.getInstance().postFrameCallback(this);
         else Choreographer.getInstance().postFrameCallbackDelayed(this, 1000);
