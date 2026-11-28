@@ -528,7 +528,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!running) return;
-            wake();
+            // No wake() here: a full redraw every 15 s for nothing. What changes sets a dirty flag or calls wake()
+            // itself; the idle loop (one callback a second) draws it.
             data.refreshIfStale();
             // Searching has the network: the rows wait until it closes.
             if (!search.open) recs.refresh();
