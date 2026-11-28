@@ -17,6 +17,7 @@ public class TestData {
     public static void main(String[] args) throws Exception {
         fuzzy();
         stremio();
+        sync();
         sun();
         stores();
         System.out.println(failures == 0 ? "All good." : failures + " failed.");
@@ -53,6 +54,49 @@ public class TestData {
         check(Fuzzy.score("spider zzzz", "Spider-Man") == 0, "every word must match");
         check(Fuzzy.score("amelie", "Amélie") > 0, "accent-insensitive");
         check(Fuzzy.oneEdit("abcd", "abxd") && Fuzzy.oneEdit("abcd", "abd") && Fuzzy.oneEdit("abd", "abcd") && !Fuzzy.oneEdit("abcd", "axyd"), "oneEdit");
+    }
+
+    static void sync() throws Exception {
+        // The merge (all sets hold imdb ids; NEW-ADDS-ONLY on the pull side).
+        java.util.Map<String, Long> ct = new java.util.HashMap<>();
+        ct.put("b", 100L); ct.put("c", 100L); ct.put("d", 2000L); ct.put("e", 100L); ct.put("f", 100L);
+        Stremio.SyncPlan p = Stremio.plan(set("a", "b"), set("c"), set("b", "c", "d", "f"), set("e"),
+                set("a", "b", "c", "e"), ct, 1000L);
+        check(p.addLocal.equals(set("d")), "new remote-only joins the row, old f stays out");
+        check(p.pushUp.equals(set("a")), "local-only goes up");
+        check(p.deleteRemote.equals(set("c")), "tracked local removal is deleted remotely");
+        check(p.tombstone.equals(set("e")), "tracked remote removal is tombstoned");
+        // Old unsynced items are neither imported nor deleted.
+        Stremio.SyncPlan q = Stremio.plan(set(), set("x"), set("x"), set("y"), set(), ct, 1000L);
+        check(q.deleteRemote.isEmpty() && q.tombstone.isEmpty(), "unsynced old items untouched both ways");
+        // Re-adding on either side wins over tombstones.
+        Stremio.SyncPlan r = Stremio.plan(set("a"), set(), set(), set("a"), set(), ct, 1000L);
+        check(r.pushUp.equals(set("a")) && r.tombstone.isEmpty(), "local re-add after a remote removal goes back up");
+        // The datastorePut body (core's shape: collection + changes).
+        java.util.List<org.json.JSONObject> changes = new java.util.ArrayList<>();
+        changes.add(Stremio.newLibraryItem("tt1375666", "Inception", "movie", false, 1764000000000L));
+        String put = Stremio.putRequest("SECRET", new org.json.JSONArray(changes.toString()));
+        check(put.contains("\"collection\":\"libraryItem\"") && put.contains("\"changes\":["), "put body carries collection + changes");
+        check(put.contains("tt1375666") && put.contains("\"removed\":false"), "put body carries the item");
+        // What we put matches stremio-core's LibraryItem JSON.
+        org.json.JSONObject item = Stremio.newLibraryItem("tt0944947", "Game of Thrones", "series", true, 1764000000000L);
+        check(item.optString("_id").equals("tt0944947") && item.optBoolean("removed") && item.optString("type").equals("series")
+                && item.optString("posterShape").equals("poster") && !item.optBoolean("temp")
+                && item.optJSONObject("state") != null && item.optJSONObject("behaviorHints") != null
+                && !item.optString("_mtime").isEmpty(), "put item shape");
+        // The whole library parses: present and removed entries, channels skipped.
+        java.util.List<Stremio.LibItem> lib = Stremio.parseLibrary(new org.json.JSONObject(LIBRARY));
+        check(lib.size() == 6, "library has 6 movie/series entries (got " + lib.size() + ")");
+        boolean gotRemoved = false, gotBreaking = false;
+        for (Stremio.LibItem e : lib) {
+            if (e.imdbId.equals("tt0000001")) gotRemoved = e.removed;
+            if (e.imdbId.equals("tt0903747")) gotBreaking = !e.removed && e.type.equals("series");
+        }
+        check(gotRemoved && gotBreaking, "removed entries kept as tombstones, series kept");
+    }
+
+    static java.util.Set<String> set(String... ids) {
+        return new java.util.HashSet<>(java.util.Arrays.asList(ids));
     }
 
     static final String LIBRARY = "{\"result\":["
