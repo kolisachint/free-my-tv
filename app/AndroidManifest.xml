@@ -206,6 +206,13 @@
             android:authorities="io.freemytv.photos"
             android:exported="true" />
 
+        <!-- tools/suggest.py pushes watchlist.json here where adb can't reach the app's external folder (Android 11,
+             Fire OS 8); only adb's shell may write, and only it may read the status (WatchlistInbox checks). -->
+        <provider
+            android:name=".WatchlistInbox"
+            android:authorities="io.freemytv.watchlist"
+            android:exported="true" />
+
         <!-- A forgotten home PIN, from a computer over adb (command in Recovery.java). Only adb's shell may call it
              (Recovery checks). In :home, which owns the settings. -->
         <provider

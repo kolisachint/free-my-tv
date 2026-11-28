@@ -51,7 +51,7 @@ import java.util.concurrent.Executors;
  * the shelf and All Apps work in real pixels so their logos stay pixel for pixel). Top to bottom:
  *  - the clock at the top left and four round glass buttons at the top right (Search, Inputs, Wi-Fi, Settings), each
  *    with its name under it;
- *  - the hero (HomeHero) that follows the focused card, then the rows (HomeRows): Continue, Movies, Shows, and the app
+ *  - the hero (HomeHero) that follows the focused card, then the rows (HomeRows): Continue, Watchlist, Movies, Shows,
  *    shelf; the rows scroll up as the focus goes down;
  *  - Down from the shelf: the drawer (HDMI inputs and shortcuts); Enter on a title: the details sheet (DetailsSheet);
  *    the Search button: the search screen (SearchScreen); All Apps is the sheet you know;
@@ -359,6 +359,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         recs.setActive(true);
         recs.addDataListener(dataListener);
         recs.refresh();
+        Watchlist.get(getContext().getApplicationContext()).addListener(dataListener);
+        Watchlist.get(getContext().getApplicationContext()).refresh();
         data.refreshIfStale();
         wifi.start(state -> { setWifi(state); wake(); });
         Photos.importInbox(getContext(), () -> { });   // photos a computer just sent
@@ -388,6 +390,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         Choreographer.getInstance().removeFrameCallback(this);
         handler.removeCallbacks(tick);
         handler.removeCallbacks(reloadSoon);
+        Watchlist.get(getContext().getApplicationContext()).removeListener(dataListener);
         recs.removeDataListener(dataListener);
         recs.setActive(false);
         details.cancelPending();
@@ -454,7 +457,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     /** The rows' cards from the data layer (the cards are made again; each row keeps its column). */
     private List<ContinueItem> shownContinue;
-    private List<Title> shownMovies, shownShows;
+    private List<Title> shownWatch, shownMovies, shownShows;
 
     private static boolean sameTitles(List<Title> a, List<Title> b) {
         if (a == b) return true;
@@ -467,12 +470,14 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     private void refreshRows() {
         List<ContinueItem> cont = recs.continueItems();
+        List<Title> watch = Watchlist.get(getContext()).titles();
         List<Title> movies = recs.movies(), shows = recs.shows();
-        if (shownContinue != null && Stremio.same(shownContinue, cont) && sameTitles(shownMovies, movies) && sameTitles(shownShows, shows)) return;
+        if (shownContinue != null && Stremio.same(shownContinue, cont) && sameTitles(shownWatch, watch) && sameTitles(shownMovies, movies) && sameTitles(shownShows, shows)) return;
         shownContinue = cont;
+        shownWatch = watch;
         shownMovies = movies;
         shownShows = shows;
-        rows.setData(cont, movies, shows);
+        rows.setData(cont, watch, movies, shows);
         if (zone == Z_ROWS && !rows.has(focusRow)) {
             focusRow = rows.first();
             if (focusRow < 0) zone = Z_SHELF;
@@ -492,6 +497,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             data.refreshIfStale();
             // Searching has the network: the rows wait until it closes.
             if (!search.open) recs.refresh();
+            Watchlist.get(getContext()).refresh();
             if (rows.first() < 0) dirty = true;   // the empty-state message may have changed
             checkNotices();
             checkNight(true);
@@ -1892,7 +1898,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                         okDown = true;
                         okHeld = false;
                         handler.removeCallbacks(holdStart);
-                        holdArmed = sheetOpen ? canToggleShelf(gridIndex) : canReorder();
+                        holdArmed = sheetOpen ? canToggleShelf(gridIndex) : canReorder() || canRemoveWatch();
                         if (holdArmed) handler.postDelayed(holdStart, HOLD_MS);
                     } else if (okDown && holdArmed && e.isLongPress()) {
                         hold();
@@ -2336,7 +2342,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     }
 
     private void hold() {
-        if (sheetOpen) toggleShelf(); else startReorder();
+        if (sheetOpen) toggleShelf(); else if (canRemoveWatch()) removeWatch(); else startReorder();
     }
 
     /** TalkBack's long click on an app in All Apps (once per press, if the remote's hold also arrives). */
@@ -2393,6 +2399,25 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                 reload();
             });
         });
+    }
+
+    // MARK: - The Watchlist row (hold OK removes)
+
+    private boolean canRemoveWatch() {
+        return !sheetOpen && !reordering && zone == Z_ROWS && focusRow == HomeRows.WATCH && rows.has(HomeRows.WATCH);
+    }
+
+    /** Takes the focused card off the Watchlist: it stays out until a pushed JSON lists it again. */
+    private void removeWatch() {
+        handler.removeCallbacks(holdStart);
+        holdArmed = false;
+        if (!canRemoveWatch()) return;
+        HomeRows.Card card = rows.card(focusRow, rows.rows[focusRow].col);
+        if (card == null || card.title == null) return;
+        okHeld = true;   // the release opens nothing
+        click.open();
+        Watchlist.get(getContext()).remove(card.title.key());
+        showToast(Ui.trf("Removed \"{title}\" from Watchlist", "title", card.title.title));
     }
 
     // MARK: - Moving apps on the shelf

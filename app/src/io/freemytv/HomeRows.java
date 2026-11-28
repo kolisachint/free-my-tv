@@ -18,10 +18,10 @@ import java.util.List;
  * the card as its tag).
  */
 final class HomeRows {
-    static final int CONTINUE = 0, MOVIES = 1, SHOWS = 2, COUNT = 3;
+    static final int CONTINUE = 0, WATCH = 1, MOVIES = 2, SHOWS = 3, COUNT = 4;
     static final float LABEL_H = 48, CARD_TOP = 72, GAP_BLOCK = 0;
     /** Space each row takes (label, cards, two caption lines). */
-    static final float[] BLOCK = {430, 400, 400};
+    static final float[] BLOCK = {430, 400, 400, 400};
     static final float SHELF_BLOCK = 330;
     /**
      * What the cards may hold at once. The hero keeps at most 2 more (current and the one fading out, ~1.8 MB each at
@@ -65,6 +65,7 @@ final class HomeRows {
         this.fx = fx;
         for (int i = 0; i < COUNT; i++) rows[i] = new Row();
         rows[CONTINUE].w = 412; rows[CONTINUE].h = 232; rows[CONTINUE].pitch = 440;
+        rows[WATCH].w = 360; rows[WATCH].h = 203; rows[WATCH].pitch = 392;
         rows[MOVIES].w = 360; rows[MOVIES].h = 203; rows[MOVIES].pitch = 392;
         rows[SHOWS].w = 360; rows[SHOWS].h = 203; rows[SHOWS].pitch = 392;
         relabel();
@@ -73,6 +74,7 @@ final class HomeRows {
     /** Row names in the current language (called again when the language changes). */
     void relabel() {
         rows[CONTINUE].label = Ui.tr("Continue");
+        rows[WATCH].label = Ui.tr("Watchlist");
         rows[MOVIES].label = Ui.tr("Movies");
         rows[SHOWS].label = Ui.tr("Shows");
     }
@@ -99,9 +101,10 @@ final class HomeRows {
     // MARK: - Data
 
     /** New lists: the cards are made again (their pictures cancelled); each row keeps its column if it can. */
-    void setData(List<ContinueItem> cont, List<Title> movies, List<Title> shows) {
+    void setData(List<ContinueItem> cont, List<Title> watch, List<Title> movies, List<Title> shows) {
         for (Row row : rows) for (Card c : row.cards) release(c);
         fill(rows[CONTINUE], cont, null);
+        fill(rows[WATCH], null, watch);
         fill(rows[MOVIES], null, movies);
         fill(rows[SHOWS], null, shows);
         for (Row row : rows) {
@@ -141,7 +144,7 @@ final class HomeRows {
     /** Matches a Continue item to a title of the rows (for the hero's overview and ways to watch). */
     Title match(ContinueItem it) {
         if (it == null) return null;
-        for (int r = MOVIES; r <= SHOWS; r++) {
+        for (int r = WATCH; r <= SHOWS; r++) {
             for (Card c : rows[r].cards) {
                 Title t = c.title;
                 if (t == null) continue;
@@ -154,7 +157,7 @@ final class HomeRows {
 
     /** A title got newer data (details): the card's text is made again, the picture kept. */
     void replace(Title old, Title now) {
-        for (int r = MOVIES; r <= SHOWS; r++) {
+        for (int r = WATCH; r <= SHOWS; r++) {
             for (Card c : rows[r].cards) {
                 if (c.title == old || (c.title != null && c.title.key().equals(old.key()))) {
                     c.title = now;
