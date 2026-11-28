@@ -413,26 +413,42 @@ final class SearchScreen {
         return list;
     }
 
-    /** A newer answer for the query on screen, with the same tiles in the same order. */
+    /** A newer answer for the query on screen, with the same tiles in the same order. Titles keep their
+     * identity across the TMDB resolve (a Cinemeta hit is `movie:tt123`, detailed it is `movie:456`), so each
+     * detail wave updates in place instead of rebuilding the list (which would cancel the first tile's picture
+     * and restart its focus spring: the flicker). */
     private boolean sameTiles(Search.Result r) {
         List<Object> list = items(r);
         if (list.size() != tiles.size()) return false;
         for (int i = 0; i < list.size(); i++) {
             Tile t = tiles.get(i);
             Object o = list.get(i);
-            boolean same = o instanceof Title ? t.title != null && t.title.key().equals(((Title) o).key())
+            boolean same = o instanceof Title ? t.title != null && sameTitle(t.title, (Title) o)
                     : t.app != null && t.app.pkg.equals(((Search.AppMatch) o).pkg);
             if (!same) return false;
         }
         return true;
     }
 
-    /** The details of the tiles sameTiles matched: filled in where they are. */
+    /** Same title across detail waves: same IMDb id, or same TMDB id of the same kind. Falls back to key(). */
+    private static boolean sameTitle(Title a, Title b) {
+        if (!a.kind.equals(b.kind)) return false;
+        if (!a.imdbId.isEmpty() && a.imdbId.equals(b.imdbId)) return true;
+        if (a.tmdbId != 0 && a.tmdbId == b.tmdbId) return true;
+        return a.key().equals(b.key());
+    }
+
+    /** A detail wave: only the tiles whose title object actually changed are re-made (same object means
+     * nothing arrived for it, so its text and picture stay untouched). Image loads only on url change (updateTitle). */
     private void refresh(Search.Result r) {
         List<Object> list = items(r);
         for (int i = 0; i < list.size(); i++) {
             Object o = list.get(i);
-            if (o instanceof Title) updateTitle(tiles.get(i), (Title) o, i == 0);
+            if (o instanceof Title) {
+                Tile t = tiles.get(i);
+                if (o == t.title) continue;
+                updateTitle(t, (Title) o, i == 0);
+            }
         }
         retarget();
         home.wake();
