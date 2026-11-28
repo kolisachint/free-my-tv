@@ -12,7 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The rows under the hero: Continue (landscape cards, up to 4, title only), Movies and Shows (up to 15 each). Geometry is the mock's
+ * The rows under the hero: Continue in Stremio, Watchlist, Movies and Shows (352 x 198 landscape cards, captions
+ * "year · genre · \u2605 rating", NEW badges, progress on Stremio cards). Geometry is the mock's
  * (1920 x 1080 design space, mock.css). Only the cards on screen, and one more each side, hold a picture; the rows
  * next to the focused one keep two; every other card draws a gradient and its title (windowed loading, cancelled by
  * the card as its tag).
@@ -21,7 +22,9 @@ final class HomeRows {
     static final int CONTINUE = 0, WATCH = 1, MOVIES = 2, SHOWS = 3, COUNT = 4;
     static final float LABEL_H = 48, CARD_TOP = 72, GAP_BLOCK = 0;
     /** Space each row takes (label, cards, two caption lines). */
-    static final float[] BLOCK = {430, 400, 400, 400};
+    static final float[] BLOCK = {400, 400, 400, 400};
+    /** This year's titles wear a purple NEW badge on the card. */
+    static final int THIS_YEAR = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
     static final float SHELF_BLOCK = 330;
     /**
      * What the cards may hold at once. The hero keeps at most 2 more (current and the one fading out, ~1.8 MB each at
@@ -33,7 +36,8 @@ final class HomeRows {
     static final class Card {
         Title title;
         ContinueItem cont;
-        String name = "", line2 = "";
+        String name = "", line2 = "", tag = "";
+        boolean isNew;
         float w, h;
         LinearGradient gradient;
         StaticLayout phText;
@@ -64,16 +68,18 @@ final class HomeRows {
         this.home = home;
         this.fx = fx;
         for (int i = 0; i < COUNT; i++) rows[i] = new Row();
-        rows[CONTINUE].w = 412; rows[CONTINUE].h = 232; rows[CONTINUE].pitch = 440;
-        rows[WATCH].w = 360; rows[WATCH].h = 203; rows[WATCH].pitch = 392;
-        rows[MOVIES].w = 360; rows[MOVIES].h = 203; rows[MOVIES].pitch = 392;
-        rows[SHOWS].w = 360; rows[SHOWS].h = 203; rows[SHOWS].pitch = 392;
+        // The mock's cards: 352 x 198 stills, 28 px apart, in every row.
+        for (Row row : rows) {
+            row.w = 352;
+            row.h = 198;
+            row.pitch = 380;
+        }
         relabel();
     }
 
     /** Row names in the current language (called again when the language changes). */
     void relabel() {
-        rows[CONTINUE].label = Ui.tr("Continue");
+        rows[CONTINUE].label = Ui.tr("Continue in Stremio");
         rows[WATCH].label = Ui.tr("Watchlist");
         rows[MOVIES].label = Ui.tr("Movies");
         rows[SHOWS].label = Ui.tr("Shows");
@@ -124,13 +130,19 @@ final class HomeRows {
                 ContinueItem it = cont.get(i);
                 c.cont = it;
                 c.name = it.title;
+                boolean stremio = ContinueItem.SOURCE_STREMIO.equals(it.source);
+                c.line2 = stremio ? it.subtitle : it.sourceName;   // "S2 E5 · 23 min left", or the app it was opened in
+                c.tag = stremio ? tagOf(it) : "";   // "S2E5" on the picture (series with a known spot)
+                c.isNew = false;
                 c.url = it.backdropUrl(300);   // w300 like the other cards: the picture is a background for the title
             } else {
                 Title t = titles.get(i);
                 c.title = t;
                 c.name = t.title;
-                c.line2 = t.cardLine();
-                c.url = t.backdropUrl(300);   // w300: the smallest TMDB size, ~1.2x up on a 360 px card, a third less memory than w500
+                c.line2 = t.captionLine();   // "2026 · Horror · \u2605 7.8"
+                c.tag = "";
+                c.isNew = t.year == THIS_YEAR;   // this year's titles wear a NEW badge
+                c.url = t.backdropUrl(300);   // w300: the smallest TMDB size, ~1.2x up on a 352 px card, a third less memory than w500
             }
             c.name = Fx.fit(c.name, fx.cardT, c.w);
             c.line2 = Fx.fit(c.line2, fx.cardM, c.w);
@@ -155,13 +167,22 @@ final class HomeRows {
         return null;
     }
 
+    /** "S2 E5" to "S2E5": the chip on a Stremio card (series with a known spot, else none). */
+    private static String tagOf(ContinueItem ci) {
+        if (ci.subtitle.isEmpty()) return "";
+        int cut = ci.subtitle.indexOf('\u00B7');
+        String first = (cut < 0 ? ci.subtitle : ci.subtitle.substring(0, cut)).trim();
+        return first.matches("S[0-9]+ E[0-9]+") ? first.replace(" ", "") : "";
+    }
+
     /** A title got newer data (details): the card's text is made again, the picture kept. */
     void replace(Title old, Title now) {
         for (int r = WATCH; r <= SHOWS; r++) {
             for (Card c : rows[r].cards) {
                 if (c.title == old || (c.title != null && c.title.key().equals(old.key()))) {
                     c.title = now;
-                    c.line2 = Fx.fit(now.cardLine(), fx.cardM, c.w);
+                    c.line2 = Fx.fit(now.captionLine(), fx.cardM, c.w);
+                    c.isNew = now.year == THIS_YEAR;
                 }
             }
         }
@@ -346,13 +367,18 @@ final class HomeRows {
         if (x + row.w >= -40 && x <= 1960) drawCard(c, row, row.cards.get(row.col), x, cardY, ia, a);
     }
 
+    /**
+     * One 352 x 198 still (or the gradient and an ellipsized title), the NEW badge or the Continue progress over
+     * it, then the title and the "year · genre · \u2605 rating" line (never scaled). Focused: 1.08 bigger with a
+     * white ring (never lit or inverted).
+     */
     private void drawCard(Canvas c, Row row, Card cd, float x, float y, int ia, float a) {
-        float w = cd.w, h = cd.h, f = cd.focus.value, fc = Ui.clamp(f), s = 1 + 0.05f * f, rad = 20;
+        float w = cd.w, h = cd.h, f = cd.focus.value, fc = Ui.clamp(f), s = 1 + 0.08f * f, rad = 18;
         // Captions: not scaled.
         fx.cardT.setColor(Fx.alpha(fx.ink(), a));
         fx.cardM.setColor(Fx.alpha(fx.dim(), a));
-        c.drawText(cd.name, x, Fx.base(y + h + 22, 34, fx.cardT), fx.cardT);
-        if (!cd.line2.isEmpty()) c.drawText(cd.line2, x, Fx.base(y + h + 60, 30, fx.cardM), fx.cardM);
+        c.drawText(cd.name, x, Fx.base(y + h + 16, 32, fx.cardT), fx.cardT);
+        if (!cd.line2.isEmpty()) c.drawText(cd.line2, x, Fx.base(y + h + 52, 26, fx.cardM), fx.cardM);
         c.save();
         c.translate(x + w / 2, y + h / 2);
         c.scale(s, s);
@@ -371,6 +397,28 @@ final class HomeRows {
             c.translate(20, (h - cd.phText.getHeight()) / 2f);
             cd.phText.draw(c);
             c.restore();
+        }
+        // NEW this year, or Stremio's "S2E5" chip: over the picture, top left.
+        String tag = cd.isNew ? Ui.tr("NEW") : cd.tag;
+        if (!tag.isEmpty() && a > 0.004f) {
+            float tw = fx.badge.measureText(tag) + 20;
+            fx.fill.setColor(Fx.alpha(cd.isNew ? 0xFF7C5CFF : 0x8C000000, a));
+            fx.rect.set(14, 14, 14 + tw, 44);
+            c.drawRoundRect(fx.rect, 8, 8, fx.fill);
+            fx.badge.setColor(Fx.alpha(0xFFFFFFFF, a));
+            c.drawText(tag, 14 + tw / 2, Fx.base(14, 30, fx.badge), fx.badge);
+        }
+        // Stremio's progress: a white bar over the picture's bottom edge.
+        if (cd.cont != null && ContinueItem.SOURCE_STREMIO.equals(cd.cont.source) && a > 0.004f) {
+            fx.fill.setColor(Fx.alpha(0x40FFFFFF, a));
+            fx.rect.set(14, h - 17, w - 14, h - 12);
+            c.drawRoundRect(fx.rect, 3, 3, fx.fill);
+            float pw = (w - 28) * Ui.clamp(cd.cont.progress);
+            if (pw > 6) {
+                fx.fill.setColor(Fx.alpha(0xFFFFFFFF, a));
+                fx.rect.set(14, h - 17, 14 + pw, h - 12);
+                c.drawRoundRect(fx.rect, 3, 3, fx.fill);
+            }
         }
         if (fc > 0.01f) fx.ring(c, 0, 0, w, h, rad, fc * a);
         c.restore();

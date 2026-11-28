@@ -41,10 +41,13 @@ final class Fx {
 
     // Text (design px). All TextPaint: layouts need them.
     final TextPaint clockT = tp(Ui.displaySemibold, 52, -0.02f), clockD = tp(Ui.medium, 26, 0), tip = tp(Ui.bold, 22, 0);
-    final TextPaint heroTitle = tp(Ui.displayBold, 76, -0.03f), heroMeta = tp(Ui.semibold, 30, 0), heroOv = tp(Ui.regular, 30, 0);
-    final TextPaint heroWt = tp(Ui.semibold, 26, 0), chip = tp(Ui.bold, 26, 0);
+    final TextPaint heroTitle = tp(Ui.displayBold, 112, -0.045f), heroTitleL = tp(Ui.displayBold, 88, -0.045f),
+            heroTitleX = tp(Ui.displayBold, 68, -0.045f), heroMeta = tp(Ui.medium, 24, 0), heroOv = tp(Ui.regular, 30, 0);
+    final TextPaint heroWt = tp(Ui.semibold, 26, 0), chip = tp(Ui.bold, 26, 0), heroChip = tp(Ui.semibold, 23, 0);
+    final TextPaint chipSmall = tp(Ui.bold, 16, 0.04f), actBtn = tp(Ui.bold, 24, 0), eyebrow = tp(Ui.bold, 22, 0.14f);
     final TextPaint rowLabel = tp(Ui.displayBold, 38, -0.02f), rowCount = tp(Ui.semibold, 30, 0);
-    final TextPaint cardT = tp(Ui.bold, 28, 0), cardM = tp(Ui.medium, 24, 0), cardPh = tp(Ui.bold, 32, 0);
+    final TextPaint cardT = tp(Ui.semibold, 26, 0), cardM = tp(Ui.medium, 20, 0), cardPh = tp(Ui.bold, 32, 0);
+    final TextPaint badge = tp(Ui.bold, 16, 0.06f);
     final TextPaint dLabel = tp(Ui.bold, 34, 0), dName = tp(Ui.bold, 30, 0), dStatus = tp(Ui.semibold, 24, 0);
     final TextPaint sTitle = tp(Ui.displayBold, 60, -0.03f), sMeta = tp(Ui.semibold, 30, 0), sOv = tp(Ui.regular, 28, 0);
     final TextPaint sCast = tp(Ui.semibold, 28, 0), btn = tp(Ui.bold, 30, 0), sFoot = tp(Ui.regular, 26, 0);
@@ -67,7 +70,7 @@ final class Fx {
         dashed.setPathEffect(new DashPathEffect(new float[] {12, 9}, 0));
         shadows.always = true;
         for (TextPaint p : new TextPaint[] {rowCount, count, wLabel}) p.setTextAlign(Paint.Align.RIGHT);
-        for (TextPaint p : new TextPaint[] {tip, cardPh, btn, key, keySmall, schip, toast}) p.setTextAlign(Paint.Align.CENTER);
+        for (TextPaint p : new TextPaint[] {tip, badge, cardPh, btn, key, keySmall, schip, toast}) p.setTextAlign(Paint.Align.CENTER);
     }
 
     private static TextPaint tp(android.graphics.Typeface face, float size, float spacing) {
