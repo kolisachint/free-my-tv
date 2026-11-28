@@ -38,6 +38,8 @@ final class Watchlist {
     private volatile List<Title> titles = Collections.emptyList();
     private volatile boolean fetching;
     private volatile long installedStamp;
+    /** Files mutate on the main thread (add/remove) and on Work.io (the sync's final merge): never at once. */
+    private final Object fileLock = new Object();
 
     private Watchlist(Context c) {
         context = c;
@@ -200,8 +202,15 @@ final class Watchlist {
      * library never floods the row. Removals mirror only for tracked items; re-adding wins. Called on every
      * home open. No token, no network, or any failure: the row quietly keeps its last copy. Never on the main thread.
      */
+    private volatile long lastStremioSync;
+    /** A sync costs two library reads: at most one every 5 min, however often the home opens. */
+    private static final long STREMIO_SYNC_MS = 5 * 60_000L;
+
     void syncStremio() {
         if (!Stremio.hasKey() || stremioSyncing) return;
+        long now = System.currentTimeMillis();
+        if (now - lastStremioSync < STREMIO_SYNC_MS) return;
+        lastStremioSync = now;
         stremioSyncing = true;
         Work.io(() -> {
             try {
@@ -399,48 +408,69 @@ final class Watchlist {
             if (first) writeFirstSyncMarker(marker);
         }
         // Pull: new remote-only items join the row as type:tt keys (the normal pipeline resolves them via /find).
-        List<String> next = new ArrayList<>(order);
-        boolean changed = false;
+        // The merge runs under fileLock on the files as they are NOW, so a hold-OK removal or a + add on the TV
+        // while the network ran never loses to this sync's stale snapshot (deltas only, never a wholesale write).
+        boolean changed;
         Set<String> pulled = new HashSet<>();
-        for (String imdb : p.addLocal) {
-            Stremio.LibItem e = remoteMeta.get(imdb);
-            String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
-            if (!next.contains(key) && !tombKeys.contains(key)) { next.add(key); pulled.add(imdb); changed = true; }
-        }
-        // Remote removals become local tombstones (never listed again until re-added anywhere).
-        Set<String> removed = new HashSet<>(tombKeys);
-        for (String imdb : p.tombstone) {
-            Stremio.LibItem e = remoteMeta.get(imdb);
-            String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
-            if (next.remove(key)) changed = true;
-            if (removed.add(key)) changed = true;
-        }
-        // Re-added on the Stremio side: back in the row, tombstones cleared both sides.
-        for (String imdb : readded) {
-            for (Map.Entry<String, String> e : imdbOfTombKey.entrySet()) {
-                if (!e.getValue().equals(imdb)) continue;
-                if (removed.remove(e.getKey())) changed = true;
-                if (!next.contains(e.getKey())) { next.add(e.getKey()); changed = true; }
+        synchronized (fileLock) {
+            List<String> next = new ArrayList<>(orderKeys());
+            Set<String> removed = new HashSet<>(removedKeys());
+            Set<String> localNow = new HashSet<>();
+            Map<String, String> keyOfNow = new HashMap<>();
+            for (String key : next) {
+                String imdb = imdbOf(key, imdbMap);
+                if (imdb != null) { localNow.add(imdb); keyOfNow.put(imdb, key); }
             }
-            pushed.remove(imdb);
-        }
-        // Re-added locally (it stays both sides): any tombstone for the same title goes.
-        for (String imdb : local) {
-            for (String key : new ArrayList<>(removed)) {
-                String m = imdbOf(key, imdbMap);
-                if (imdb.equals(m)) { removed.remove(key); changed = true; }
+            changed = false;
+            for (String imdb : p.addLocal) {
+                Stremio.LibItem e = remoteMeta.get(imdb);
+                String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
+                if (!next.contains(key) && !removed.contains(key)) { next.add(key); pulled.add(imdb); changed = true; }
             }
-            pushed.remove(imdb);
+            // Remote removals become local tombstones (never listed again until re-added anywhere).
+            for (String imdb : p.tombstone) {
+                Stremio.LibItem e = remoteMeta.get(imdb);
+                String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
+                if (next.remove(key)) changed = true;
+                if (removed.add(key)) changed = true;
+            }
+            // Adopted remote deletions: the owner removed them in Stremio after we synced them.
+            for (String imdb : p.dropLocal) {
+                String key = keyOfNow.get(imdb);
+                if (key == null) continue;
+                if (next.remove(key)) changed = true;
+                if (removed.add(key)) changed = true;
+                if (synced.remove(imdb)) changed = true;   // adopted: no longer tracked as present
+            }
+            // Re-added on the Stremio side: back in the row, tombstones cleared both sides.
+            for (String imdb : readded) {
+                for (Map.Entry<String, String> e : imdbOfTombKey.entrySet()) {
+                    if (!e.getValue().equals(imdb)) continue;
+                    if (removed.remove(e.getKey())) changed = true;
+                    if (!next.contains(e.getKey())) { next.add(e.getKey()); changed = true; }
+                }
+                pushed.remove(imdb);
+            }
+            // Re-added locally (it stays both sides): any tombstone for the same title goes.
+            for (String imdb : localNow) {
+                for (String key : new ArrayList<>(removed)) {
+                    String m = imdbOf(key, imdbMap);
+                    if (imdb.equals(m)) { removed.remove(key); changed = true; }
+                }
+                pushed.remove(imdb);
+            }
+            if (!readded.isEmpty() || !p.pushUp.isEmpty()) writeIds(pushedFile(), pushed);
+            if (changed) {
+                if (!pulled.isEmpty()) synced.addAll(pulled);   // pulled: tracked now
+                if (!pulled.isEmpty() || !p.dropLocal.isEmpty()) writeIds(syncedFile(), synced);
+                writeKeys(removedFile(), new ArrayList<>(removed));
+                writeKeys(orderFile(), next);
+                AppLog.w("watchlist sync: +" + p.addLocal.size() + " new from Stremio, +" + pushedNow.size()
+                        + " up, -" + p.deleteRemote.size() + " remote, " + p.tombstone.size() + " tombstoned, -"
+                        + p.dropLocal.size() + " adopted");
+            }
         }
-        if (!readded.isEmpty() || !p.pushUp.isEmpty()) writeIds(pushedFile(), pushed);
-        if (changed) {
-            if (!pulled.isEmpty()) { synced.addAll(pulled); writeIds(syncedFile(), synced); }   // pulled: tracked now
-            writeKeys(removedFile(), new ArrayList<>(removed));
-            writeKeys(orderFile(), next);
-            AppLog.w("watchlist sync: +" + p.addLocal.size() + " new from Stremio, +" + pushedNow.size()
-                    + " up, -" + p.deleteRemote.size() + " remote, " + p.tombstone.size() + " tombstoned");
-            refresh();   // resolves the new keys, drops what's gone, rechecks the apps
-        }
+        if (changed) refresh();   // resolves the new keys, drops what's gone, rechecks the apps (off the lock)
     }
 
     /** The imdb id for a local key (null: unknown yet). Titles, tt keys and the saved map know it. */
@@ -553,17 +583,19 @@ final class Watchlist {
      * The hero's + button: the title joins the front of the row (already listed: false, nothing changes).
      * A tombstone for it goes (re-adding wins, like everywhere else); the next Stremio sync pushes it up.
      */
-    synchronized boolean add(Title t) {
+    boolean add(Title t) {
         if (t == null) return false;
         String key = valid(t.key());
         if (key == null) return false;
-        List<String> order = orderKeys();
-        if (order.contains(key)) return false;
-        order.add(0, key);
-        Set<String> removed = removedKeys();
-        if (removed.remove(key)) writeKeys(removedFile(), new ArrayList<>(removed));
-        writeKeys(orderFile(), order);
-        if (t.imdbId != null && !t.imdbId.isEmpty()) rememberImdb(key, t.imdbId);
+        synchronized (fileLock) {
+            List<String> order = orderKeys();
+            if (order.contains(key)) return false;
+            order.add(0, key);
+            Set<String> removed = removedKeys();
+            if (removed.remove(key)) writeKeys(removedFile(), new ArrayList<>(removed));
+            writeKeys(orderFile(), order);
+            if (t.imdbId != null && !t.imdbId.isEmpty()) rememberImdb(key, t.imdbId);
+        }
         List<Title> next = new ArrayList<>();
         next.add(t);
         for (Title old : titles) if (!old.key().equals(key)) next.add(old);
@@ -576,12 +608,14 @@ final class Watchlist {
     /** Hold OK on a card: it leaves the row and stays out until a pushed JSON lists it in items[] again. */
     void remove(String key) {
         if (key == null) return;
-        List<String> order = orderKeys();
-        if (!order.remove(key)) return;
-        Set<String> local = removedKeys();
-        local.add(key);
-        writeKeys(orderFile(), order);
-        writeKeys(removedFile(), new ArrayList<>(local));
+        synchronized (fileLock) {
+            List<String> order = orderKeys();
+            if (!order.remove(key)) return;
+            Set<String> local = removedKeys();
+            local.add(key);
+            writeKeys(orderFile(), order);
+            writeKeys(removedFile(), new ArrayList<>(local));
+        }
         List<Title> next = new ArrayList<>();
         for (Title t : titles) if (!t.key().equals(key)) next.add(t);
         titles = Collections.unmodifiableList(next);
