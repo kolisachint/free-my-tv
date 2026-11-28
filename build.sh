@@ -120,10 +120,18 @@ if command -v zip >/dev/null; then (cd out && zip -qj base.apk classes.dex)
 else "${JAVA_HOME:+$JAVA_HOME/bin/}jar" -u -M -f out/base.apk -C out classes.dex; fi # Git Bash has no zip
 "$BT/zipalign" -f -p 4 out/base.apk out/aligned.apk
 
-# --- Sign with your own key (created once; updates need the same key, so keep freemytv.keystore)
-if [ ! -f freemytv.keystore ]; then
-  "$KEYTOOL" -genkeypair -keystore freemytv.keystore -alias freemytv -keyalg RSA -keysize 2048 -validity 20000 \
-    -storepass freemytv -keypass freemytv -dname "CN=Free My TV" >/dev/null 2>&1
+# --- Sign with your own key (created once; updates need the same key, so keep freemytv.keystore).
+# Release CI points FREEMYTVO_KEYSTORE at the release keystore instead (see docs/releasing.md);
+# a named keystore must already exist, never silently mint another one.
+KS_FILE="${FREEMYTVO_KEYSTORE:-freemytv.keystore}"
+KS_ALIAS="${FREEMYTVO_KS_ALIAS:-freemytv}"
+KS_PASS="${FREEMYTVO_KS_PASS:-freemytv}"
+KEY_PASS="${FREEMYTVO_KEY_PASS:-freemytv}"
+if [ -n "${FREEMYTVO_KEYSTORE:-}" ]; then
+  [ -f "$KS_FILE" ] || { echo "Keystore $KS_FILE (FREEMYTVO_KEYSTORE) not found; refusing to sign with another key." >&2; exit 1; }
+elif [ ! -f "$KS_FILE" ]; then
+  "$KEYTOOL" -genkeypair -keystore "$KS_FILE" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 20000 \
+    -storepass "$KS_PASS" -keypass "$KEY_PASS" -dname "CN=Free My TV" >/dev/null 2>&1
 fi
-"$BT/apksigner$BAT" sign --ks freemytv.keystore --ks-pass pass:freemytv --key-pass pass:freemytv --out FreeMyTV.apk out/aligned.apk
+"$BT/apksigner$BAT" sign --ks "$KS_FILE" --ks-key-alias "$KS_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" --out FreeMyTV.apk out/aligned.apk
 echo "Built FreeMyTV.apk ($(du -h FreeMyTV.apk | cut -f1)). Install: adb install -r FreeMyTV.apk"

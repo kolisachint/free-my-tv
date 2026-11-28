@@ -143,6 +143,9 @@ update signed by another. `python3 webos/build.py --generic` makes the LG `.ipk`
 `python3 tools/homebrew_repo.py <the uploaded FreeMyTV-webos.ipk>` writes `docs/webos/apps.json`, the webOS Homebrew
 Channel repository (https://freemytv.io/webos/apps.json, with that file's SHA-256): commit it with the release.
 
+The Android APK pipeline (label-gated GitHub releases, `FreeMyTV.apk` + `SHA256SUMS`) is in
+`docs/releasing.md`.
+
 ## Adapting it to another TV
 
 Read first, change after. Read-only commands that tell you what the TV has:

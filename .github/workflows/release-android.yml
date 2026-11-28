@@ -1,0 +1,132 @@
+# A draft stays private if the build fails. Explicit dispatch works for drafts
+# and does not depend on release events recursively triggered by GITHUB_TOKEN.
+name: Android release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag and draft release (vX.Y.Z)
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing version tag and draft release (vX.Y.Z)
+        type: string
+        required: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        description: Base64 of the release signing keystore (updates need the same key)
+        required: true
+      ANDROID_KEY_ALIAS:
+        description: Key alias inside the release keystore
+        required: true
+      ANDROID_KEYSTORE_PASSWORD:
+        description: Release keystore password
+        required: true
+      ANDROID_KEY_PASSWORD:
+        description: Release key password
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: android-release-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    # Draft releases are visible only with push access, even for a read.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate tag syntax before checkout
+        env:
+          TAG: ${{ inputs.tag }}
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Check version and require an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          python3 - "$TAG" <<'PYCODE'
+          import importlib, pathlib, sys
+          spec = importlib.util.spec_from_file_location("release", "scripts/publish-release.py")
+          release = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(release)
+          release.expected_assets(pathlib.Path.cwd(), sys.argv[1])
+          release.draft(sys.argv[1])
+          PYCODE
+  build:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      # The JDK and SDK the README asks for, not whatever the runner image has (build.sh takes the newest it finds,
+      # so a newer android.jar would let through a call that breaks everyone's build).
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK (build-tools 34, android-34)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$RUNNER_TEMP/sdk" \
+            "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          echo "ANDROID_HOME=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+      # Updates install over this APK only when the signing key matches, so a
+      # missing key fails here instead of shipping a build nobody can update from.
+      - name: Restore the release keystore (fail closed)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "release: missing $var secret; refusing to sign with a throwaway key" >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.keystore"
+      - name: Build and test the release APK
+        env:
+          FREEMYTVO_KEYSTORE: ${{ runner.temp }}/release.keystore
+          FREEMYTVO_KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FREEMYTVO_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FREEMYTVO_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: tools/check.sh android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: FreeMyTV.apk
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+  publish:
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-*
+          merge-multiple: true
+          path: dist
+      - name: Verify the download, attach it to the draft, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: python3 scripts/publish-release.py "$TAG" dist
