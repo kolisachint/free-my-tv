@@ -48,13 +48,14 @@ import java.util.concurrent.Executors;
 
 /**
  * The home screen, drawn by hand on one Canvas in a 1920 x 1080 design space (the canvas is scaled by k = width / 1920;
- * the shelf and All Apps work in real pixels so their logos stay pixel for pixel). Top to bottom:
- *  - the clock at the top left and four round glass buttons at the top right (Search, Inputs, Wi-Fi, Settings), each
- *    with its name under it;
- *  - the hero (HomeHero) that follows the focused card, then the rows (HomeRows): Continue, Watchlist, Movies, Shows,
- *    shelf; the rows scroll up as the focus goes down;
- *  - Down from the shelf: the drawer (HDMI inputs and shortcuts); Enter on a title: the details sheet (DetailsSheet);
- *    the Search button: the search screen (SearchScreen); All Apps is the sheet you know;
+ * the shelf and All Apps work in real pixels so their logos stay pixel for pixel). Top to bottom (the mock's look):
+ *  - the Search pill at the top left and the clock at the top right;
+ *  - the hero (HomeHero) that follows the focused card: full-bleed backdrop, eyebrow, giant title, IMDb + genre
+ *    chips, meta line and action pills (the hero's own focus zone sits between the top bar and the rows);
+ *  - then the rows (HomeRows): Continue in Stremio, Watchlist, Movies, Shows, shelf, Shortcuts; the rows scroll up
+ *    as the focus goes down;
+ *  - Down from the Shortcuts: the drawer (HDMI inputs and shortcuts); Enter on a title: the details sheet
+ *    (DetailsSheet); the Search pill: the search screen (SearchScreen); All Apps is the sheet you know;
  *  - from sunset to sunrise a night look.
  * It draws only while something moves (Choreographer), with no allocation in onDraw and no blur or shadow computed per
  * frame (Shadows are cached bitmaps).
@@ -70,8 +71,10 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private static final int SMOKE = 0xFF111113, INK = 0xFF1C1C1E, WHITE = 0xFFF5F5F7;
     private static final float SHADOW_BLUR = 26, DEEP_BLUR = 30;
     private static final long TOAST_MS = 4000, NIGHT_MS = 2000;
-    private static final int Z_TOP = 0, Z_ROWS = 1, Z_SHELF = 2, Z_DRAWER = 3;
-    private static final int TOP_SEARCH = 0, TOP_INPUTS = 1, TOP_WIFI = 2, TOP_SETTINGS = 3;
+    private static final int Z_TOP = 0, Z_ROWS = 1, Z_SHELF = 2, Z_DRAWER = 3, Z_ACT = 4, Z_SHORT = 5;
+    private static final int TOP_SEARCH = 0;
+    /** The Shortcuts row under the shelf: Search, HDMI Inputs, Wi-Fi, Settings (the old top buttons' actions). */
+    private static final float SHORT_BLOCK = 200;
     private static final ExecutorService LOADER = Executors.newSingleThreadExecutor();
     private static final long BURST_MS = 1500, APPS_MAX_AGE_MS = 15 * 60_000;
 
@@ -120,10 +123,18 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private Shader pageDay, pageNight;
 
     // Top bar
-    private final Spring[] topFocus = new Spring[4];
-    private final String[] topLabel = new String[4];
+    private final Spring[] topFocus = new Spring[1];
+    private final String[] topLabel = new String[1];
+    // The hero's action pills (their own zone between the top bar and the rows).
+    private final Spring[] actFocus = new Spring[4];
+    private int actIndex;
+    // The Shortcuts row under the shelf: Search, HDMI Inputs, Wi-Fi, Settings.
+    private List<HomeApps.Item> shortItems = new ArrayList<>();
+    private final Spring[] shortFocus = new Spring[4];
+    private final RectF[] shortRects = new RectF[4];
+    private int shortIndex;
+    private String shortCounter = "";
     private Wifi.State wifiState = new Wifi.State();
-    private String wifiLabel = "";
     private String clockText = "", dateText = "";
     private long clockMinute = -1;
 
@@ -165,6 +176,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     // Drawer
     private List<HomeApps.Item> drawerItems = new ArrayList<>();
+    private int drawerFrom = Z_SHORT;   // where Back from the drawer returns (the shelf when opened there)
     private int drawerInputs;
     private Spring[] drawerFocus = new Spring[0];
     private RectF[] drawerRects = new RectF[0];
@@ -265,6 +277,13 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         // Hardware-accelerated canvas: the display list is replayed on the GPU; drawing is only asked for when something moves.
         setLayerType(LAYER_TYPE_NONE, null);
         for (int i = 0; i < topFocus.length; i++) topFocus[i] = new Spring(0.2f, 1f, 0);
+        for (int i = 0; i < actFocus.length; i++) actFocus[i] = new Spring(0.2f, 1f, 0);
+        for (int i = 0; i < shortFocus.length; i++) {
+            shortFocus[i] = new Spring(0.2f, 1f, 0);
+            shortRects[i] = new RectF();
+        }
+        fx.clockT.setTextAlign(Paint.Align.RIGHT);
+        fx.clockD.setTextAlign(Paint.Align.RIGHT);
         pageDay = Ui.gradient(1080, 0xFFF5F5F7, 0xFFE2E2E7);
         pageNight = Ui.gradient(1080, 0xFF1C1C1E, 0xFF0B0B0D);
         labels();
@@ -287,27 +306,33 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         refreshRows();
         if (!rows.has(focusRow)) {
             focusRow = rows.first();
-            if (focusRow < 0) zone = Z_SHELF;
+            if (focusRow < 0) zone = shelf.isEmpty() ? Z_SHORT : Z_SHELF;
         }
         locked = Prefs.hasPin() && !Prefs.sessionOwnOpen();
     }
 
     private void labels() {
         topLabel[TOP_SEARCH] = Ui.tr("Search");
-        topLabel[TOP_INPUTS] = Ui.tr("Inputs");
-        topLabel[TOP_SETTINGS] = Ui.tr("Settings");
         lockTitleText = Ui.tr("Enter PIN");
         lockHintText = Ui.tr("0-9 or arrows, Back deletes");
         shelfLabel = Ui.tr("Apps");
         rows.relabel();
+        shortItems = shortList();
         setWifi(wifiState);
+    }
+
+    /** The Shortcuts row under the shelf: Search, HDMI Inputs, Wi-Fi, Settings. */
+    private List<HomeApps.Item> shortList() {
+        List<HomeApps.Item> out = new ArrayList<>();
+        out.add(HomeApps.action(HomeApps.SEARCH, "search", Ui.tr("Search"), "search"));
+        out.add(HomeApps.action(HomeApps.INPUTS, "inputs", Ui.tr("HDMI Inputs"), "hdmi"));
+        out.add(HomeApps.action(HomeApps.WIFI, "wifi", Ui.tr("Wi-Fi"), "wifi"));
+        out.add(HomeApps.settings());
+        return out;
     }
 
     private void setWifi(Wifi.State s) {
         wifiState = s;
-        String text = s.connected ? s.label : Ui.tr("No internet");
-        wifiLabel = Fx.fit(text, fx.tip, 116);
-        topLabel[TOP_WIFI] = wifiLabel;
         dirty = true;
     }
 
@@ -446,7 +471,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         }
         for (HomeRows.Row row : rows.rows) row.col = 0;
         focusRow = rows.first();
-        zone = focusRow >= 0 ? Z_ROWS : Z_SHELF;
+        zone = focusRow >= 0 ? Z_ROWS : (!shelf.isEmpty() ? Z_SHELF : Z_SHORT);
         shelfIndex = 0;
         retarget(!animated);
     }
@@ -481,8 +506,8 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         rows.setData(cont, watch, movies, shows);
         if (zone == Z_ROWS && !rows.has(focusRow)) {
             focusRow = rows.first();
-            if (focusRow < 0) zone = Z_SHELF;
-        } else if (zone == Z_SHELF && !userMoved && rows.first() >= 0) {
+            if (focusRow < 0) zone = shelf.isEmpty() ? Z_SHORT : Z_SHELF;
+        } else if ((zone == Z_SHELF || zone == Z_SHORT) && !userMoved && rows.first() >= 0) {
             zone = Z_ROWS;     // the rows came in after the first frame: the focus goes where the eyes are
             focusRow = rows.first();
         }
@@ -542,6 +567,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         sheetTitle.setTextSize(40 * k);
         gridLabels = null;
         layoutShelf();
+        layoutShort();
         layoutDrawer();
         for (String s : new String[] {"hdmi", "settings", "check"}) Symbols.warm(getContext(), s, 27 * k);
         fx.heroFade(false);
@@ -710,7 +736,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         float d = Ui.clamp(drawer.value);
         c.save();
         c.translate(0, -110 * d);
-        hero.draw(c, 1);
+        hero.draw(c, 1, zone == Z_ACT ? actIndex : -1, actFocus);
         if (rows.first() < 0) drawEmpty(c);
         drawTop(c);
         c.save();
@@ -718,6 +744,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         float base = 620 - rowsY.value;
         for (int r = 0; r < HomeRows.COUNT; r++) rows.drawRow(c, r, base + rows.top(r), zone == Z_ROWS ? focusRow : -1, 1);
         drawShelfRow(c, base + rows.top(HomeRows.COUNT));
+        drawShortRow(c, base + rows.top(HomeRows.COUNT) + SHORT_BLOCK);
         c.restore();
         c.restore();
         if (d > 0.002f) {
@@ -762,46 +789,36 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     private Paint emptyTitle, emptyNote;
 
-    private void drawTop(Canvas c) {
-        fx.clockT.setColor(fx.ink());
-        c.drawText(clockText, 96, Fx.base(46, 56, fx.clockT), fx.clockT);
-        fx.clockD.setColor(fx.dim());
-        c.drawText(dateText, 96, Fx.base(104, 34, fx.clockD), fx.clockD);
-        int top = -1;
-        for (int i = 0; i < 4; i++) if (topFocus[i].value > 0.02f && (top < 0 || topFocus[i].value > topFocus[top].value)) top = i;
-        for (int i = 0; i < 4; i++) if (i != top) drawRound(c, i);
-        if (top >= 0) drawRound(c, top);
-    }
+    // MARK: - Top bar (the mock's header: a Search pill left, the clock right)
 
-    private void drawRound(Canvas c, int i) {
-        float x = 1324 + i * 144, y = 48, f = topFocus[i].value, fc = Ui.clamp(f), s = 1 + 0.1f * f;
-        float cx = x + 34, cy = y + 34;
+    /** The Search pill's rect (design px): the open-search animation starts here. */
+    private final RectF searchRect = new RectF(96, 48, 96 + 220, 48 + 68);
+
+    private void drawTop(Canvas c) {
+        String s = topLabel[TOP_SEARCH];
+        if (s == null) s = "";
+        float w = 2 * 26 + 26 + 12 + fx.chip.measureText(s) + 26;
+        searchRect.set(96, 48, 96 + w, 48 + 68);
+        float f = Ui.clamp(topFocus[TOP_SEARCH].value), t = searchRect.top, b = searchRect.bottom;
         c.save();
-        c.translate(cx, cy);
-        c.scale(s, s);
-        c.translate(-cx, -cy);
-        fx.drop(c, x, y, x + 68, y + 68, 34, 4, 12, tone(0.1f, 0.3f));
-        fx.glass(c, x, y, x + 68, y + 68, 34, 1 - fc);
-        if (fc > 0.01f) fx.lit(c, x, y, x + 68, y + 68, 34, fc);
-        int ink = Fx.blend(fx.ink(), Fx.INK, fc);
-        switch (i) {
-            case TOP_SEARCH: fx.magnifier(c, cx + 2, cy, ink); break;
-            case TOP_INPUTS: fx.symbol(c, "hdmi", cx, cy, 27, ink); break;
-            case TOP_WIFI:
-                fx.wifi(c, cx, cy, wifiState.connected && !wifiState.wifi ? 4 : wifiState.level, !wifiState.connected, ink,
-                        Fx.blend(0xFFFFFFFF, 0xFF1D1D1F, night));
-                break;
-            default: fx.symbol(c, "settings", cx, cy, 27, ink); break;
+        if (f > 0.01f) {
+            float mx = searchRect.centerX(), my = (t + b) / 2;
+            c.translate(mx, my);
+            c.scale(1 + 0.08f * f, 1 + 0.08f * f);
+            c.translate(-mx, -my);
         }
-        // The name, always visible, in a pill under the button.
-        float py = y + 76;
-        fx.fill.setColor(Fx.blend(Fx.blend(0xD1FFFFFF, 0x8C000000, night), 0xFFFFFFFF, fc));
-        fx.rect.set(x - 28, py, x + 96, py + 32);
-        c.drawRoundRect(fx.rect, 16, 16, fx.fill);
-        fx.tip.setColor(Fx.blend(fx.tone(Fx.INK, WHITE), Fx.INK, fc));
-        c.drawText(topLabel[i], cx, Fx.base(py, 32, fx.tip), fx.tip);
-        if (fc > 0.01f) fx.ring(c, x, y, x + 68, y + 68, 34, fc);
+        if (f > 0.01f) fx.lit(c, searchRect.left, t, searchRect.right, b, 34, f);
+        else fx.glass(c, searchRect.left, t, searchRect.right, b, 34, 1);
+        int ink = f > 0.01f ? Fx.alpha(Fx.INK, f) : Fx.alpha(fx.ink(), 1);
+        fx.magnifier(c, searchRect.left + 26 + 13, (t + b) / 2, ink);
+        fx.chip.setColor(ink);
+        c.drawText(s, searchRect.left + 26 + 26 + 12, Fx.base(t, b - t, fx.chip), fx.chip);
+        if (f > 0.01f) fx.ring(c, searchRect.left, t, searchRect.right, b, 34, f);
         c.restore();
+        fx.clockT.setColor(Fx.alpha(fx.ink(), 1));
+        c.drawText(clockText, 1824, Fx.base(46, 56, fx.clockT), fx.clockT);
+        fx.clockD.setColor(Fx.alpha(fx.meta(), 1));
+        c.drawText(dateText, 1824, Fx.base(104, 34, fx.clockD), fx.clockD);
     }
 
     // MARK: - The shelf is the last row
@@ -1322,6 +1339,67 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     }
 
 
+    /** "Wi-Fi, Home-5G": the shortcut's name, with its status when it has one. */
+    private String shortLabel(int i) {
+        HomeApps.Item it = shortItems.get(i);
+        String name = it.label == null ? "" : it.label;
+        if (it.kind == HomeApps.WIFI) name += ", " + (wifiState.connected ? wifiState.label : Ui.tr("No internet"));
+        return name;
+    }
+
+    /** The Shortcuts row (Search, HDMI Inputs, Wi-Fi, Settings): 4 slim cards across the content width. */
+    private void layoutShort() {
+        int n = shortItems.size();
+        if (n == 0) return;
+        float gap = 28, cw = (CONTENT_R - MARGIN - (n - 1) * gap) / n, ch = 120;
+        for (int i = 0; i < n && i < shortRects.length; i++) {
+            shortRects[i].set(96 + i * (cw + gap), 72, 96 + i * (cw + gap) + cw, 72 + ch);
+        }
+        for (String s : new String[] {"hdmi", "settings"}) Symbols.warm(getContext(), s, 40 * k);
+        tilesDirty = true;
+    }
+
+    /** The Shortcuts row under the shelf (icons + names; Wi-Fi names its network). */
+    private void drawShortRow(Canvas c, float y) {
+        if (y > 1100 || y < 300 || shortItems.isEmpty()) return;
+        fx.rowLabel.setColor(Fx.alpha(fx.ink(), 1));
+        c.drawText(Ui.tr("Shortcuts"), 96, Fx.base(y, 48, fx.rowLabel), fx.rowLabel);
+        if (zone == Z_SHORT) {
+            fx.rowCount.setColor(Fx.alpha(fx.meta(), 1));
+            c.drawText(shortCounter, 1824, Fx.base(y, 48, fx.rowCount), fx.rowCount);
+        }
+        for (int i = 0; i < shortItems.size() && i < shortRects.length; i++) {
+            HomeApps.Item it = shortItems.get(i);
+            RectF r = shortRects[i];
+            float f = Ui.clamp(shortFocus[i].value);
+            c.save();
+            if (f > 0.01f) {
+                c.translate(r.centerX(), r.centerY());
+                c.scale(1 + 0.08f * f, 1 + 0.08f * f);
+                c.translate(-r.centerX(), -r.centerY());
+            }
+            if (f > 0.01f) fx.lit(c, r.left, y + r.top, r.right, y + r.bottom, 18, f);
+            else fx.glass(c, r.left, y + r.top, r.right, y + r.bottom, 18, 1);
+            int ink = f > 0.01f ? Fx.alpha(Fx.INK, f) : Fx.alpha(fx.ink(), 1);
+            float cy = y + r.top + 60;
+            if (it.kind == HomeApps.SEARCH) fx.magnifier(c, r.left + 50, cy, ink);
+            else if (it.kind == HomeApps.WIFI) {
+                fx.wifi(c, r.left + 33, cy, wifiState.connected && !wifiState.wifi ? 4 : wifiState.level,
+                        !wifiState.connected, ink, Fx.blend(0xFFFFFFFF, 0xFF1D1D1F, night));
+            } else Symbols.draw(getContext(), c, it.symbol, r.left + 50, cy, 40, ink);
+            fx.cardT.setColor(ink);
+            c.drawText(it.label == null ? "" : it.label, r.left + 84, Fx.base(y + r.top + 30, 32, fx.cardT), fx.cardT);
+            String status = it.kind == HomeApps.WIFI ? (wifiState.connected ? wifiState.label : Ui.tr("No internet")) : "";
+            if (!status.isEmpty()) {
+                fx.cardM.setColor(f > 0.01f ? Fx.alpha(Fx.INK, f) : Fx.alpha(fx.meta(), 1));
+                c.drawText(Fx.fit(status, fx.cardM, r.width() - 100), r.left + 84,
+                        Fx.base(y + r.top + 62, 26, fx.cardM), fx.cardM);
+            }
+            if (f > 0.01f) fx.ring(c, r.left, y + r.top, r.right, y + r.bottom, 18, f);
+            c.restore();
+        }
+    }
+
     /** Scrolls the shelf, one app at a time, so the focused app is shown: the tiles slide there (unless `snap`). */
     private void revealShelf(boolean snap) {
         int n = Math.min(shelf.size(), shelfVisible);
@@ -1575,6 +1653,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
 
     private void openDrawer() {
         if (drawerItems.isEmpty()) return;
+        if (zone != Z_DRAWER) drawerFrom = zone;
         drawerOpen = true;
         drawer.target = 1;
         zone = Z_DRAWER;
@@ -1586,7 +1665,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     private void closeDrawer() {
         drawerOpen = false;
         drawer.target = 0;
-        zone = Z_SHELF;
+        zone = drawerFrom == Z_ROWS || drawerFrom == Z_SHELF || drawerFrom == Z_SHORT ? drawerFrom : Z_SHORT;
         for (Spring f : drawerFocus) f.snap(0);
         wake();
     }
@@ -1600,19 +1679,24 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         aim(tileFocus, live && zone == Z_SHELF ? shelfIndex : -1, snap);
         aim(drawerFocus, live && zone == Z_DRAWER ? drawerIndex : -1, snap);
         aim(topFocus, live && zone == Z_TOP ? topIndex : -1, snap);
+        aim(actFocus, live && zone == Z_ACT ? actIndex : -1, snap);
+        aim(shortFocus, live && zone == Z_SHORT ? shortIndex : -1, snap);
         rows.aim(focusRow, live && zone == Z_ROWS);
         if (zone == Z_ROWS && rows.has(focusRow)) rowsY.target = rows.top(focusRow);
         else if (zone == Z_SHELF) rowsY.target = rows.top(HomeRows.COUNT);
+        else if (zone == Z_SHORT) rowsY.target = rows.top(HomeRows.COUNT) + SHORT_BLOCK;
         if (snap) {
             rowsY.snap(rowsY.target);
             rows.snapFocus();
         }
         if (!search.open && w > 0 && rows.has(focusRow)) {
             HomeRows.Card card = rows.card(focusRow, rows.rows[focusRow].col);
-            hero.show(card, card != null && card.cont != null ? rows.match(card.cont) : null);
-            rows.window(zone == Z_SHELF ? HomeRows.COUNT : focusRow, k);
+            hero.show(card, card != null && card.cont != null ? rows.match(card.cont) : null, focusRow);
+            if (zone == Z_ACT) actIndex = Math.max(0, Math.min(hero.pillCount() - 1, actIndex));
+            rows.window(zone == Z_ROWS ? focusRow : HomeRows.COUNT, k);
         }
         shelfCounter = Ui.trf("{i} / {n}", "i", shelfIndex + 1, "n", shelf.size());
+        shortCounter = Ui.trf("{i} / {n}", "i", shortIndex + 1, "n", shortItems.size());
         tilesDirty = drawerDirty = true;
         wake();
         spoken.focusMoved();
@@ -1956,6 +2040,12 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         } else if (zone == Z_DRAWER) {
             closeDrawer();
             retarget(false);
+        } else if (zone == Z_ACT) {
+            zone = Z_ROWS;
+            retarget(false);
+        } else if (zone == Z_SHORT) {
+            zone = Z_SHELF;
+            retarget(false);
         } else if (zone == Z_TOP && (rows.first() >= 0 || !shelf.isEmpty())) {
             userMoved = true;
             if (rows.has(focusRow)) zone = Z_ROWS; else if (rows.first() >= 0) { focusRow = rows.first(); zone = Z_ROWS; } else zone = Z_SHELF;
@@ -1987,18 +2077,30 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         userMoved = true;
         switch (zone) {
             case Z_TOP:
-                if (dx != 0) {
-                    int next = Math.max(0, Math.min(3, topIndex + dx));
-                    if (next == topIndex) return;
-                    topIndex = next;
-                } else if (dy > 0) {
-                    if (rows.first() >= 0) { focusRow = rows.first(); zone = Z_ROWS; }
+                if (dx != 0) return;   // the Search pill is alone up here
+                if (dy > 0) {
+                    if (hero.pillCount() > 0 && rows.has(focusRow)) { zone = Z_ACT; actIndex = 0; }
+                    else if (rows.first() >= 0) { focusRow = rows.first(); zone = Z_ROWS; }
                     else if (!shelf.isEmpty()) zone = Z_SHELF;
-                    else return;
-                } else {
-                    return;
+                    else zone = Z_SHORT;
                 }
                 break;
+            case Z_ACT: {
+                int n = hero.pillCount();
+                if (dx != 0) {
+                    if (n == 0) return;
+                    int next = Math.max(0, Math.min(n - 1, actIndex + dx));
+                    if (next == actIndex) return;
+                    actIndex = next;
+                } else if (dy < 0) {
+                    zone = Z_TOP;
+                    topIndex = TOP_SEARCH;
+                } else {
+                    if (rows.has(focusRow)) zone = Z_ROWS;
+                    else return;
+                }
+                break;
+            }
             case Z_ROWS: {
                 HomeRows.Row row = rows.rows[focusRow];
                 if (dx != 0) {
@@ -2007,12 +2109,14 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                     row.col = next;
                 } else if (dy < 0) {
                     int p = nextRow(focusRow, -1);
-                    if (p >= 0) focusRow = p; else zone = Z_TOP;
+                    if (p >= 0) focusRow = p;
+                    else if (hero.pillCount() > 0) { zone = Z_ACT; actIndex = Math.min(actIndex, hero.pillCount() - 1); }
+                    else zone = Z_TOP;
                 } else {
                     int n = nextRow(focusRow, 1);
                     if (n >= 0) focusRow = n;
                     else if (!shelf.isEmpty()) { zone = Z_SHELF; shelfIndex = Math.min(shelfIndex, shelf.size() - 1); }
-                    else return;
+                    else zone = Z_SHORT;
                 }
                 break;
             }
@@ -2024,9 +2128,25 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                 } else if (dy < 0) {
                     if (rows.last() >= 0) { focusRow = rows.last(); zone = Z_ROWS; } else zone = Z_TOP;
                 } else {
+                    zone = Z_SHORT;
+                    shortIndex = Math.min(shortIndex, shortItems.size() - 1);
+                }
+                break;
+            case Z_SHORT:
+                if (dx != 0) {
+                    int next = Math.max(0, Math.min(shortItems.size() - 1, shortIndex + dx));
+                    if (next == shortIndex) return;
+                    shortIndex = next;
+                } else if (dy < 0) {
+                    if (!shelf.isEmpty()) { zone = Z_SHELF; shelfIndex = Math.min(shelfIndex, shelf.size() - 1); }
+                    else if (rows.last() >= 0) { focusRow = rows.last(); zone = Z_ROWS; }
+                    else zone = Z_TOP;
+                } else {
                     if (drawerItems.isEmpty()) return;
                     openDrawer();
                 }
+                break;
+            case Z_DRAWER:
                 break;
             default:
                 if (dx != 0) {
@@ -2084,25 +2204,38 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             it = others.get(gridIndex);
             r = focusedCell;
         } else if (zone == Z_TOP) {
+            openSearch();
+            return;
+        } else if (zone == Z_ACT) {
+            heroActivate();
+            return;
+        } else if (zone == Z_SHORT) {
+            if (shortItems.isEmpty() || shortIndex < 0 || shortIndex >= shortItems.size()) return;
+            it = shortItems.get(shortIndex);
+            r = tmp;
+            r.set(shortRects[shortIndex].left * k,
+                    (shortRects[shortIndex].top + 620 + rows.top(HomeRows.COUNT) + SHORT_BLOCK - rowsY.value) * k,
+                    shortRects[shortIndex].right * k,
+                    (shortRects[shortIndex].bottom + 620 + rows.top(HomeRows.COUNT) + SHORT_BLOCK - rowsY.value) * k);
             click.open();
-            switch (topIndex) {
-                case TOP_SEARCH: openSearch(); return;
-                case TOP_INPUTS:
-                    openDrawer();
-                    for (int i = 0; i < drawerItems.size(); i++) {
-                        if (drawerItems.get(i).kind == HomeApps.INPUT) { drawerIndex = i; break; }
-                    }
-                    retarget(false);
-                    return;
-                case TOP_WIFI:
-                    if (!Launch.wifiSettings(getContext(), options(1324 + 2 * 144, 48, 68, 68))) showToast(Ui.tr("Couldn't open the settings."));
-                    return;
-                default:
-                    it = HomeApps.settings();
-                    tmp.set(1324 + 3 * 144, 48, 1324 + 3 * 144 + 68, 116);
-                    tmp.set(tmp.left * k, tmp.top * k, tmp.right * k, tmp.bottom * k);
-                    r = tmp;
+            if (it.kind == HomeApps.SEARCH) {
+                openSearch();
+                return;
             }
+            if (it.kind == HomeApps.INPUTS) {
+                openDrawer();
+                return;
+            }
+            if (it.kind == HomeApps.WIFI) {
+                if (!Launch.wifiSettings(getContext(), options(r.left / k, r.top / k, r.width() / k, r.height() / k))) {
+                    showToast(Ui.tr("Couldn't open the settings."));
+                }
+                return;
+            }
+            boolean openedShort = HomeApps.open(activity, it, this, Math.round(r.left), Math.round(r.top),
+                    Math.round(r.width()), Math.round(r.height()));
+            if (!openedShort) showToast(Ui.trf("Couldn't open {app}.", "app", it.label));
+            return;
         } else if (zone == Z_ROWS) {
             HomeRows.Row row = rows.rows[focusRow];
             HomeRows.Card card = rows.card(focusRow, row.col);
@@ -2426,6 +2559,47 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         }
     }
 
+    /** Enter on a hero pill: play the title in its app, open its card, or add it to the Watchlist. */
+    private void heroActivate() {
+        HomeHero.Slide slide = hero.slide();
+        if (slide.pills.isEmpty() || actIndex < 0 || actIndex >= slide.pills.size()) return;
+        HomeHero.Pill pill = slide.pills.get(actIndex);
+        click.open();
+        if (pill.plus) {
+            addWatch(slide);
+            return;
+        }
+        if (pill.app && slide.cont != null) {
+            ContinueItem ci = slide.cont;
+            Title t = slide.titleObj != null ? slide.titleObj : (slide.match != null ? slide.match : fromContinue(ci));
+            openDetails(t, ci.pkg.isEmpty() ? null : ci);   // an opened title's card: the sheet's normal Watch
+            return;
+        }
+        Title t = slide.titleObj != null ? slide.titleObj : slide.match;
+        if (t == null) return;
+        float cx = pill.rect.centerX(), cy = pill.rect.centerY() + (1 - drawer.value) * 110;
+        final android.os.Bundle opts = options(cx, cy, pill.rect.width(), pill.rect.height());
+        if (slide.cont != null && ContinueItem.SOURCE_STREMIO.equals(slide.cont.source)) {
+            if (!Launch.open(getContext(), slide.cont, opts)) {
+                showToast(Ui.trf("Couldn't open {app}.", "app", slide.cont.sourceName));
+            }
+            return;
+        }
+        Launch.watch(getContext(), t, pill.stremio ? null : pill.provider, opts,
+                opened -> { if (!opened) showToast(Ui.tr("Couldn't open the app.")); });
+    }
+
+    /** The hero's + button: the focused title joins the Watchlist (the next sync pushes it to Stremio). */
+    private void addWatch(HomeHero.Slide slide) {
+        Title t = HomeHero.plusTitle(slide);
+        if (t == null || t.title.isEmpty()) return;
+        if (Watchlist.get(getContext()).add(t)) {
+            showToast(Ui.trf("Added \"{title}\" to Watchlist", "title", t.title));
+        } else {
+            showToast(Ui.tr("Already in your Watchlist"));
+        }
+    }
+
     // MARK: - Moving apps on the shelf
 
     private boolean canReorder() {
@@ -2616,9 +2790,11 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             return;
         }
         if (details.open || search.open) return;   // their buttons are read from the screen as a whole
-        for (int i = 0; i < 4; i++) out.add(a11yId(Z_TOP, i));
+        out.add(a11yId(Z_TOP, TOP_SEARCH));
+        for (int i = 0; i < hero.pillCount(); i++) out.add(a11yId(Z_ACT, i));
         if (rows.has(focusRow)) for (int j = 0; j < rows.rows[focusRow].cards.size(); j++) out.add(a11yId(Z_ROWS, focusRow * 100 + j));
         for (int i = shelfFirst; i < Math.min(shelf.size(), shelfFirst + shelfVisible); i++) out.add(a11yId(Z_SHELF, i));
+        for (int i = 0; i < shortItems.size(); i++) out.add(a11yId(Z_SHORT, i));
         for (int i = 0; i < drawerItems.size(); i++) out.add(a11yId(Z_DRAWER, i));
     }
 
@@ -2628,7 +2804,11 @@ final class HomeView extends View implements Choreographer.FrameCallback {
             case GRID:
                 if (i >= others.size()) return "";
                 return label(others, i) + ", " + Ui.trf("{i} of {n}", "i", i + 1, "n", others.size());
-            case Z_TOP: return topLabel[Math.min(3, i)];
+            case Z_TOP: return topLabel[TOP_SEARCH];
+            case Z_ACT: {
+                if (i >= hero.pillCount()) return "";
+                return hero.slide().pills.get(i).talk;
+            }
             case Z_ROWS: {
                 HomeRows.Card c = rows.card(i / 100, i % 100);
                 if (c == null) return "";
@@ -2640,6 +2820,9 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                             "app", label(shelf, i), "n", i + 1, "total", shelf.size());
                 }
                 return label(shelf, i);
+            case Z_SHORT:
+                if (i >= shortItems.size()) return "";
+                return shortLabel(i);
             case Z_DRAWER: return label(drawerItems, i);
             default: return "";
         }
@@ -2658,8 +2841,14 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                 break;
             }
             case Z_TOP:
-                a11yRect.set((1324 + Math.min(3, i) * 144) * k, 48 * k, (1324 + Math.min(3, i) * 144 + 68) * k, 116 * k);
+                a11yRect.set(searchRect.left * k, searchRect.top * k, searchRect.right * k, searchRect.bottom * k);
                 break;
+            case Z_ACT: {
+                if (i >= hero.pillCount()) return false;
+                hero.pillRect(i, a11yRect);
+                a11yRect.set(a11yRect.left * k, a11yRect.top * k, a11yRect.right * k, a11yRect.bottom * k);
+                break;
+            }
             case Z_ROWS: {
                 int r = i / 100, c = i % 100;
                 if (!rows.has(r) || c >= rows.rows[r].cards.size()) return false;
@@ -2673,6 +2862,11 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                 if (i >= tileRects.length) return false;
                 a11yRect.set(tileRects[i]);
                 a11yRect.offset(0, (620 + rows.top(HomeRows.COUNT) - rowsY.target + 72) * k);
+                break;
+            case Z_SHORT:
+                if (i >= shortRects.length || i >= shortItems.size()) return false;
+                a11yRect.set(shortRects[i]);
+                a11yRect.offset(0, (620 + rows.top(HomeRows.COUNT) + SHORT_BLOCK - rowsY.target + 72) * k);
                 break;
             case Z_DRAWER:
                 if (i >= drawerRects.length) return false;
@@ -2694,8 +2888,10 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         if (details.open || search.open) return -1;
         switch (zone) {
             case Z_TOP: return a11yId(Z_TOP, topIndex);
+            case Z_ACT: return hero.pillCount() == 0 ? -1 : a11yId(Z_ACT, Math.min(actIndex, hero.pillCount() - 1));
             case Z_ROWS: return rows.has(focusRow) ? a11yId(Z_ROWS, focusRow * 100 + rows.rows[focusRow].col) : -1;
             case Z_SHELF: return shelf.isEmpty() ? -1 : a11yId(Z_SHELF, shelfIndex);
+            case Z_SHORT: return shortItems.isEmpty() ? -1 : a11yId(Z_SHORT, shortIndex);
             case Z_DRAWER: return drawerItems.isEmpty() ? -1 : a11yId(Z_DRAWER, drawerIndex);
             default: return -1;
         }
@@ -2722,8 +2918,15 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                 break;
             case Z_TOP:
                 if (drawerOpen) closeDrawer();
-                topIndex = Math.min(3, i);
+                topIndex = TOP_SEARCH;
                 break;
+            case Z_ACT: {
+                int n = hero.pillCount();
+                if (n == 0) return;
+                if (drawerOpen) closeDrawer();
+                actIndex = Math.max(0, Math.min(n - 1, i));
+                break;
+            }
             case Z_ROWS:
                 if (!rows.has(i / 100)) return;
                 if (drawerOpen) closeDrawer();
@@ -2734,6 +2937,11 @@ final class HomeView extends View implements Choreographer.FrameCallback {
                 if (i >= shelf.size()) return;
                 if (drawerOpen) closeDrawer();
                 shelfIndex = i;
+                break;
+            case Z_SHORT:
+                if (i >= shortItems.size()) return;
+                if (drawerOpen) closeDrawer();
+                shortIndex = i;
                 break;
             default:
                 return;

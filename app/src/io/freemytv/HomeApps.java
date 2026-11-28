@@ -60,6 +60,8 @@ final class HomeApps {
     static final int INPUTS = 7;
     /** The "Wi-Fi" shortcut of the drawer: the TV's Wi-Fi settings (the home screen handles it). */
     static final int WIFI = 8;
+    /** The "Search" shortcut of the Shortcuts row: the search screen (the home screen handles it). */
+    static final int SEARCH = 9;
     /** Image size of each card (16:9; on screen it shows up to ~330 px wide). */
     static final int TILE_W = 384, TILE_H = 216;
 
