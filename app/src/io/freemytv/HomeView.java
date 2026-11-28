@@ -621,6 +621,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         moving |= step(tileFocus, dt);
         if (reorderAnim) moving |= stepReorder(dt, up);
         moving |= step(drawerFocus, dt);
+        moving |= step(actFocus, dt) | step(shortFocus, dt);
         moving |= step(gridFocus, dt) | scroll.step(dt);
         moving |= drawer.step(dt);
         moving |= sheet.step(dt);
