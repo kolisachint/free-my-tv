@@ -2,8 +2,8 @@
 """Puts your Watchlist on the TV for Free My TV's home screen (the Watchlist row, after Continue).
 
 The list lives in a JSON file you keep (never in git). It holds items[] (what shows, in order) and removed[]
-(what stays out). An id in items[] always shows again, even one the TV removed before (present wins); an id
-only in removed[] never comes back. Hold OK on a card to remove it on the TV; `status` shows those removals
+(what stays out). Re-pushing the same list never brings back a hold-OK removal; an id back in items[]
+after being absent shows again; an id in removed[] stays out. Hold OK on a card to remove it on the TV; `status` shows those removals
 so this file can be synced to match.
 
     {"items": ["movie:603", {"kind": "tv", "id": 1396}, {"kind": "movie", "id": "tt0111161"}],

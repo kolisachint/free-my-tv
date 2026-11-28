@@ -20,8 +20,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * The Watchlist row: titles the owner picks on their computer (tools/suggest.py pushes watchlist.json to the inbox;
  * WatchlistInbox where adb can't reach it), resolved on TMDB through the same pipeline as the rows (backdrop, poster,
  * providers, ratings). Renders after Continue, hidden when empty, skipped in up/down nav when empty.
- * Sync: the JSON holds items[] + removed[]. An id in items[] shows (explicit present wins: cleared from local
- * removed); an id only in removed[] stays removed; hold-OK removals on the TV accumulate locally. Never resurrects.
+ * Sync: the JSON holds items[] + removed[]. Re-pushing the same list never resurrects a hold-OK removal;
+ * an id back in items[] after being absent shows again; an id in removed[] stays removed; hold-OK removals
+ * on the TV accumulate locally.
  */
 final class Watchlist {
     private static Watchlist instance;
@@ -72,6 +73,7 @@ final class Watchlist {
     private File orderFile() { return new File(context.getFilesDir(), "watchlist-order.json"); }
     private File removedFile() { return new File(context.getFilesDir(), "watchlist-removed.json"); }
     private File cacheFile() { return new File(context.getFilesDir(), "watchlist-cache.json"); }
+    private File lastFile() { return new File(context.getFilesDir(), "watchlist-last.json"); }
 
     /** For WatchlistInbox's status answer (no singleton needed there): key → "listed" or "removed". */
     static Map<String, String> status(Context c) {
@@ -167,12 +169,16 @@ final class Watchlist {
                 if (k != null && !removed.contains(k)) removed.add(k);
             }
             Set<String> local = removedKeys();
-            local.removeAll(items);   // explicit present wins
-            local.addAll(removed);    // ids only in removed[] stay removed
+            Set<String> last = new HashSet<>(readKeys(lastFile())); // items of the previously imported file
+            Set<String> readded = new HashSet<>(items);
+            readded.removeAll(last); // genuinely new since last import: re-add wins
+            local.removeAll(readded); // same-file re-push resurrects nothing
+            local.addAll(removed);    // ids in removed[] stay removed
             List<String> order = new ArrayList<>();
             for (String k : items) if (!local.contains(k)) order.add(k);
             writeKeys(removedFile(), new ArrayList<>(local));
             writeKeys(orderFile(), order);
+            writeKeys(lastFile(), items);
             AppLog.w("watchlist: sync " + order.size() + " listed, " + local.size() + " removed");
         } catch (Exception e) {
             AppLog.w("watchlist: ignored " + newest.getName() + ": " + e.getMessage());
