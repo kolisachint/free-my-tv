@@ -192,8 +192,9 @@ final class Watchlist {
     private volatile boolean stremioSyncing;
 
     /**
-     * Pulls Stremio's library and mirrors both ways (background, silent): additions union both ways, a removal
-     * on either side deletes on the other and leaves a tombstone both sides, re-adding wins. Called on every
+     * Pulls Stremio's library and mirrors both ways (background, silent): everything local goes up (first sync
+     * pushes the whole row); only remote items created at/after the first sync come down, so the owner's old
+     * library never floods the row. Removals mirror only for tracked items; re-adding wins. Called on every
      * home open. No token, no network, or any failure: the row quietly keeps its last copy. Never on the main thread.
      */
     void syncStremio() {
@@ -224,6 +225,10 @@ final class Watchlist {
                 String id = known;
                 if (id.isEmpty() && tmdbId != 0 && Tmdb.hasKey()) id = fetchImdb(key, new Net.Cancel());
                 if (id == null || id.isEmpty()) return;
+                if (!readIds(syncedFile()).contains(id)) {
+                    AppLog.w("watchlist sync: " + id + " never synced: stays on Stremio");
+                    return;   // old unsynced library item: the local tombstone is enough, never delete it there
+                }
                 rememberImdb(key, id);
                 List<JSONObject> changes = new ArrayList<>();
                 changes.add(Stremio.newLibraryItem(id, name, kind, true, System.currentTimeMillis()));
@@ -238,7 +243,43 @@ final class Watchlist {
 
     private File imdbFile() { return new File(context.getFilesDir(), "watchlist-imdb.json"); }
     private File pushedFile() { return new File(context.getFilesDir(), "watchlist-stremio-deleted.json"); }
+    private File syncedFile() { return new File(context.getFilesDir(), "watchlist-stremio-synced.json"); }
     private File firstSyncFile() { return new File(context.getFilesDir(), "watchlist-stremio-first.json"); }
+
+    /** Clock slack for the new-adds gate (server _ctime vs the TV's clock). */
+    private static final long SYNC_SLACK_MS = 5 * 60_000L;
+
+    /**
+     * First-sync marker (ms, written at the first sync). Only remote items created at/after it are adopted.
+     * 0 when no sync has run yet. A legacy empty marker falls back to the file's own creation time.
+     */
+    private long firstSyncMarker() {
+        File f = firstSyncFile();
+        if (!f.isFile()) return 0;
+        try {
+            byte[] b = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int n = 0, r;
+                while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+                long v = Long.parseLong(new String(b, 0, n, StandardCharsets.UTF_8).trim());
+                if (v > 0) return v;
+            }
+        } catch (Exception ignored) {
+        }
+        long v = f.lastModified();
+        return v > 0 ? v : 0;
+    }
+
+    private void writeFirstSyncMarker(long ms) {
+        try {
+            File f = firstSyncFile(), tmp = new File(f.getPath() + ".tmp");
+            byte[] b = String.valueOf(ms).getBytes(StandardCharsets.UTF_8);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) { out.write(b); }
+            if (!tmp.renameTo(f)) AppLog.w("watchlist: couldn't save the first-sync marker");
+        } catch (Exception e) {
+            AppLog.w("watchlist: couldn't save the first-sync marker: " + e.getMessage());
+        }
+    }
 
     private void doSyncStremio() {
         String authKey = Config.STREMIO_AUTH_KEY.trim();
@@ -295,9 +336,16 @@ final class Watchlist {
             if (!found.isEmpty()) writeImdbMap(imdbMap);
         }
         if (cancel.isCancelled()) return;
-        Stremio.SyncPlan p = Stremio.plan(local, tombLocal, remote, tombRemote);
-        boolean first = !firstSyncFile().isFile();
-        Set<String> pushed = new HashSet<>(readKeys(pushedFile()));
+        // NEW-ADDS-ONLY gate: only remote items created at/after the first sync are adopted. Items already
+        // listed locally stay regardless; the owner's old unsynced library is neither imported nor deleted.
+        long marker = firstSyncMarker();
+        boolean first = marker <= 0;
+        if (first) marker = System.currentTimeMillis();
+        Map<String, Long> remoteCtime = new LinkedHashMap<>();
+        for (Stremio.LibItem e : lib) if (!e.removed) remoteCtime.put(e.imdbId, e.ctime);
+        Set<String> synced = new HashSet<>(readIds(syncedFile()));
+        Stremio.SyncPlan p = Stremio.plan(local, tombLocal, remote, tombRemote, synced, remoteCtime, marker - SYNC_SLACK_MS);
+        Set<String> pushed = new HashSet<>(readIds(pushedFile()));
         // Re-added on the Stremio side wins: tombstoned here, our deletion already pushed, present there again.
         Set<String> readded = new HashSet<>(p.deleteRemote);
         readded.retainAll(pushed);
@@ -306,6 +354,7 @@ final class Watchlist {
         Map<String, Title> byKey = new LinkedHashMap<>();
         for (Title t : titles) byKey.put(t.key(), t);
         List<JSONObject> changes = new ArrayList<>();
+        Set<String> pushedNow = new HashSet<>();
         // Push: everything local that Stremio doesn't list (on the first sync, that's the one-time push of the row).
         for (String imdb : p.pushUp) {
             String key = keyOfImdb.get(imdb);
@@ -315,6 +364,7 @@ final class Watchlist {
                 if (t == null) continue;
                 if (t.title.isEmpty()) continue;
                 changes.add(Stremio.newLibraryItem(imdb, t.title, t.stremioKind(), false, now));
+                pushedNow.add(imdb);
             } catch (Exception e) {
                 AppLog.w("watchlist sync: no details for " + key + ": " + e.getMessage());
             }
@@ -340,22 +390,19 @@ final class Watchlist {
         }
         if (pushedOk) {
             for (String imdb : p.deleteRemote) pushed.add(imdb);
-            for (String imdb : p.pushUp) pushed.remove(imdb);   // present again: a later removal must push anew
-            writeKeys(pushedFile(), new ArrayList<>(pushed));
-            if (first) {
-                try {
-                    firstSyncFile().createNewFile();
-                } catch (Exception ignored) {
-                }
-            }
+            for (String imdb : pushedNow) { pushed.remove(imdb); synced.add(imdb); }   // up there now: tracked
+            writeIds(pushedFile(), pushed);
+            writeIds(syncedFile(), synced);
+            if (first) writeFirstSyncMarker(marker);
         }
-        // Pull: remote-only items join the row as type:tt keys (the normal pipeline resolves them via /find).
+        // Pull: new remote-only items join the row as type:tt keys (the normal pipeline resolves them via /find).
         List<String> next = new ArrayList<>(order);
         boolean changed = false;
+        Set<String> pulled = new HashSet<>();
         for (String imdb : p.addLocal) {
             Stremio.LibItem e = remoteMeta.get(imdb);
             String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
-            if (!next.contains(key) && !tombKeys.contains(key)) { next.add(key); changed = true; }
+            if (!next.contains(key) && !tombKeys.contains(key)) { next.add(key); pulled.add(imdb); changed = true; }
         }
         // Remote removals become local tombstones (never listed again until re-added anywhere).
         Set<String> removed = new HashSet<>(tombKeys);
@@ -374,26 +421,22 @@ final class Watchlist {
             }
             pushed.remove(imdb);
         }
-        // Re-added locally (pushed up above): any tombstone for the same title goes.
-        for (String imdb : p.pushUp) {
+        // Re-added locally (it stays both sides): any tombstone for the same title goes.
+        for (String imdb : local) {
             for (String key : new ArrayList<>(removed)) {
                 String m = imdbOf(key, imdbMap);
                 if (imdb.equals(m)) { removed.remove(key); changed = true; }
             }
             pushed.remove(imdb);
         }
-        if (!readded.isEmpty() || !p.pushUp.isEmpty()) writeKeys(pushedFile(), new ArrayList<>(pushed));
+        if (!readded.isEmpty() || !p.pushUp.isEmpty()) writeIds(pushedFile(), pushed);
         if (changed) {
+            if (!pulled.isEmpty()) { synced.addAll(pulled); writeIds(syncedFile(), synced); }   // pulled: tracked now
             writeKeys(removedFile(), new ArrayList<>(removed));
             writeKeys(orderFile(), next);
-            AppLog.w("watchlist sync: +" + p.addLocal.size() + " from Stremio, +" + p.pushUp.size()
+            AppLog.w("watchlist sync: +" + p.addLocal.size() + " new from Stremio, +" + pushedNow.size()
                     + " up, -" + p.deleteRemote.size() + " remote, " + p.tombstone.size() + " tombstoned");
             refresh();   // resolves the new keys, drops what's gone, rechecks the apps
-        } else if (first && pushedOk) {
-            try {
-                firstSyncFile().createNewFile();
-            } catch (Exception ignored) {
-            }
         }
     }
 
@@ -464,9 +507,42 @@ final class Watchlist {
 
     private void pushedDelete(String imdb) {
         try {
-            Set<String> pushed = new HashSet<>(readKeys(pushedFile()));
-            if (pushed.add(imdb)) writeKeys(pushedFile(), new ArrayList<>(pushed));
+            Set<String> pushed = new HashSet<>(readIds(pushedFile()));
+            if (pushed.add(imdb)) writeIds(pushedFile(), pushed);
         } catch (Exception ignored) {
+        }
+    }
+
+    /** Ids (imdb) too raw for readKeys (which only keeps row keys): the synced and pushed-delete sets. */
+    private static List<String> readIds(File f) {
+        List<String> out = new ArrayList<>();
+        try {
+            if (!f.isFile()) return out;
+            byte[] b = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int n = 0, r;
+                while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+                JSONArray a = new JSONArray(new String(b, 0, n, StandardCharsets.UTF_8));
+                for (int i = 0; i < a.length(); i++) {
+                    String id = a.optString(i);
+                    if (!id.isEmpty() && !out.contains(id)) out.add(id);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static void writeIds(File f, java.util.Collection<String> ids) {
+        try {
+            JSONArray a = new JSONArray();
+            for (String id : ids) a.put(id);
+            byte[] b = a.toString().getBytes(StandardCharsets.UTF_8);
+            File tmp = new File(f.getPath() + ".tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) { out.write(b); }
+            if (!tmp.renameTo(f)) AppLog.w("watchlist: couldn't save " + f.getName());
+        } catch (Exception e) {
+            AppLog.w("watchlist: couldn't save " + f.getName() + ": " + e.getMessage());
         }
     }
 

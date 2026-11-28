@@ -57,14 +57,20 @@ public class TestData {
     }
 
     static void sync() throws Exception {
-        // The two-way merge (all sets hold imdb ids).
-        Stremio.SyncPlan p = Stremio.plan(set("a", "b"), set("c"), set("b", "c", "d"), set("e"));
-        check(p.addLocal.equals(set("d")), "remote-only joins the row");
+        // The merge (all sets hold imdb ids; NEW-ADDS-ONLY on the pull side).
+        java.util.Map<String, Long> ct = new java.util.HashMap<>();
+        ct.put("b", 100L); ct.put("c", 100L); ct.put("d", 2000L); ct.put("e", 100L); ct.put("f", 100L);
+        Stremio.SyncPlan p = Stremio.plan(set("a", "b"), set("c"), set("b", "c", "d", "f"), set("e"),
+                set("a", "b", "c", "e"), ct, 1000L);
+        check(p.addLocal.equals(set("d")), "new remote-only joins the row, old f stays out");
         check(p.pushUp.equals(set("a")), "local-only goes up");
-        check(p.deleteRemote.equals(set("c")), "locally removed is deleted remotely");
-        check(p.tombstone.equals(set("e")), "remotely removed is tombstoned");
+        check(p.deleteRemote.equals(set("c")), "tracked local removal is deleted remotely");
+        check(p.tombstone.equals(set("e")), "tracked remote removal is tombstoned");
+        // Old unsynced items are neither imported nor deleted.
+        Stremio.SyncPlan q = Stremio.plan(set(), set("x"), set("x"), set("y"), set(), ct, 1000L);
+        check(q.deleteRemote.isEmpty() && q.tombstone.isEmpty(), "unsynced old items untouched both ways");
         // Re-adding on either side wins over tombstones.
-        Stremio.SyncPlan r = Stremio.plan(set("a"), set(), set(), set("a"));
+        Stremio.SyncPlan r = Stremio.plan(set("a"), set(), set(), set("a"), set(), ct, 1000L);
         check(r.pushUp.equals(set("a")) && r.tombstone.isEmpty(), "local re-add after a remote removal goes back up");
         // The datastorePut body (core's shape: collection + changes).
         java.util.List<org.json.JSONObject> changes = new java.util.ArrayList<>();

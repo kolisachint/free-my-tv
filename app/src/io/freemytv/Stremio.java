@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
 
@@ -113,7 +114,7 @@ final class Stremio {
     static final class LibItem {
         String imdbId = "", name = "", type = "";   // type: "movie" or "series"
         boolean removed;
-        long mtime;
+        long ctime, mtime;
     }
 
     /**
@@ -135,6 +136,7 @@ final class Stremio {
             e.name = o.optString("name");
             e.type = type;
             e.removed = o.optBoolean("removed");
+            e.ctime = time(o.optString("_ctime"), 0);
             e.mtime = time(o.optString("_mtime"), 0);
             out.add(e);
         }
@@ -187,22 +189,31 @@ final class Stremio {
 
     /** What each side must do so both end up the same (all sets hold imdb ids). Pure: TestData checks it. */
     static final class SyncPlan {
-        Set<String> addLocal = new HashSet<>();    // only on Stremio: resolve into the row
-        Set<String> pushUp = new HashSet<>();     // only local (or re-added after a remote removal): PUT it present
-        Set<String> deleteRemote = new HashSet<>(); // removed locally but still present remotely: PUT it removed
-        Set<String> tombstone = new HashSet<>();  // removed remotely, never listed locally: remember so it never resurrects
+        Set<String> addLocal = new HashSet<>();    // new on Stremio (created at/after the first-sync marker): resolve into the row
+        Set<String> pushUp = new HashSet<>();     // only local: PUT it present (the first sync pushes the whole row)
+        Set<String> deleteRemote = new HashSet<>(); // removed locally, tracked, still present remotely: PUT it removed
+        Set<String> tombstone = new HashSet<>();  // removed remotely, tracked, never listed locally: remember so it never resurrects
     }
 
     /**
-     * The two-way merge. Additions union both ways; a removal on either side deletes on the other and leaves a
-     * tombstone both sides; re-adding on either side wins over tombstones and the item returns both sides.
+     * The merge (NEW-ADDS-ONLY on the pull side). Push: everything local that's missing remotely goes up. Pull:
+     * only remote items created at/after `since` are adopted, so the owner's old unsynced library never floods the
+     * row; `synced` (locally present or previously synced ids) gates both adoption and remote deletion, so old
+     * unsynced Stremio items are neither imported nor deleted. Re-adding on either side wins over tombstones.
      */
-    static SyncPlan plan(Set<String> local, Set<String> tombLocal, Set<String> remote, Set<String> tombRemote) {
+    static SyncPlan plan(Set<String> local, Set<String> tombLocal, Set<String> remote, Set<String> tombRemote,
+            Set<String> synced, Map<String, Long> remoteCtime, long since) {
         SyncPlan p = new SyncPlan();
-        for (String id : remote) if (!local.contains(id) && !tombLocal.contains(id)) p.addLocal.add(id);
+        for (String id : remote) {
+            if (local.contains(id) || tombLocal.contains(id)) continue;
+            Long ct = remoteCtime.get(id);
+            if (ct != null && ct >= since) p.addLocal.add(id);
+        }
         for (String id : local) if (!remote.contains(id)) p.pushUp.add(id);
-        for (String id : tombLocal) if (remote.contains(id)) p.deleteRemote.add(id);
-        for (String id : tombRemote) if (!local.contains(id) && !tombLocal.contains(id)) p.tombstone.add(id);
+        for (String id : tombLocal) if (remote.contains(id) && synced.contains(id)) p.deleteRemote.add(id);
+        for (String id : tombRemote) {
+            if (!local.contains(id) && !tombLocal.contains(id) && synced.contains(id)) p.tombstone.add(id);
+        }
         return p;
     }
 
