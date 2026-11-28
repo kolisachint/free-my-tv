@@ -10,7 +10,7 @@ var THISYEAR = new Date().getFullYear();
 var $ = function (id) { return document.getElementById(id); };
 var stage = $('stage');
 var SYM = '../app/assets/symbols/';
-var ROW_TOPS = [0, 500, 1000, 1500, 2000, 2500];
+var ROW_TOPS = [0, 430, 830, 1230, 1630, 2030];
 
 function E(tag, cls, parent, text, css) {
   var e = document.createElement(tag);
@@ -105,16 +105,16 @@ function firstInstalled(it) {
 var S = { zone: 'rows', row: 0, cols: [0, 0, 0, 0, 0, 0], top: 0, dr: 0, dc: 0, night: false, lowram: false, det: null, hero: null, heroSlot: 0, heroPic: null, picSlot: 1, heroT: 0 };
 var rows = [], topEls = [], drawerEls = [[], []];
 
-/* MARK: - Top bar: clock left, Search icon right (nothing else). */
+/* MARK: - Top bar: Search pill top-left, clock top-right, nothing else. */
 function buildTop() {
   var tb = $('topbar');
   E('div', null, tb).id = 'clockT';
   E('div', null, tb).id = 'clockD';
-  var sb = E('div', 'round glass', tb, null, 'left:1756px');
-  magIcon(sb); ring(sb, 68, 68, 43);
-  sb.onmouseenter = function () { setFocus('top', 0); };
-  sb.onclick = function () { setFocus('top', 0); openSearch(); };
-  topEls.push(sb);
+  var sp = E('div', 'spill glass', tb, null, 'left:96px');
+  magIcon(sp); E('div', 'slab', sp, 'Search'); ring(sp, 260, 68, 34);
+  sp.onmouseenter = function () { setFocus('top', 0); };
+  sp.onclick = function () { setFocus('top', 0); openSearch(); };
+  topEls.push(sp);
   tick(); setInterval(tick, 20000);
 }
 /* Wi-Fi: 4 signal bars (3 lit) drawn in CSS; offline = faint bars + slash, and the label says "No internet" */
@@ -246,10 +246,15 @@ function fillCards(d, r) {
     var img = E('div', 'img', c, null, 'width:' + d.w + 'px;height:' + d.h + 'px');
     holder(img, x.item.bg.replace('/medium/', '/small/'), x.item.name);
     if (+x.item.year === THISYEAR) E('div', 'newb', c, 'NEW');
+    if (x.cont) {
+      E('div', 'shade', c);
+      E('div', 'left', c, 'S' + x.cont.season + ' E' + x.cont.ep + ' \u00B7 ' + x.cont.minsLeft + 'm left');
+      var bar = E('div', 'bar', c); E('i', null, bar, null, 'width:' + x.cont.pct + '%');
+    }
     var host2 = E('div', 'ringhost', c, null, 'width:' + d.w + 'px;height:' + d.h + 'px');
     ring(host2, d.w, d.h, 28);
-    E('div', 't clip1', c, x.item.name, 'top:' + (d.h + 16) + 'px;width:' + d.w + 'px');
-    if (d.kind !== 'cont') E('div', 'm clip1', c, x.item.year + ' \u00B7 IMDb ' + x.item.rating.toFixed(1), 'top:' + (d.h + 52) + 'px;width:' + d.w + 'px');
+    E('div', 't clip1', c, x.item.name, 'top:' + (d.h + 22) + 'px;width:' + d.w + 'px');
+    if (d.kind !== 'cont') E('div', 'm clip1', c, x.item.year + ' \u00B7 IMDb ' + x.item.rating.toFixed(1), 'top:' + (d.h + 60) + 'px;width:' + d.w + 'px');
     c.onclick = function () { setFocus('rows', r, i); activate(); };
     d.els.push(c);
   });
@@ -257,10 +262,10 @@ function fillCards(d, r) {
 function buildRows() {
   var host = $('rows');
   var defs = [
-    { title: 'Continue', kind: 'cont', items: contItems(), w: 200, h: 300, pitch: 232 },
-    { title: 'Watchlist', kind: 'watch', items: getWatch().map(function (m) { return { item: m }; }), w: 200, h: 300, pitch: 232 },
-    { title: 'Movies', kind: 'movie', items: MOVIES.slice(0, 15).map(function (m) { return { item: m }; }), w: 200, h: 300, pitch: 232 },
-    { title: 'Shows', kind: 'show', items: SHOWS.slice(0, 15).map(function (m) { return { item: m }; }), w: 200, h: 300, pitch: 232 },
+    { title: 'Continue', kind: 'cont', items: contItems(), w: 412, h: 232, pitch: 440 },
+    { title: 'Watchlist', kind: 'watch', items: getWatch().map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
+    { title: 'Movies', kind: 'movie', items: MOVIES.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
+    { title: 'Shows', kind: 'show', items: SHOWS.slice(0, 15).map(function (m) { return { item: m }; }), w: 360, h: 203, pitch: 392 },
     { title: 'Apps', kind: 'apps', items: APPS.map(function (a) { return { app: a }; }) },
     { title: 'Shortcuts', kind: 'short', items: [{ icon: 'search', name: 'Search' }, { icon: 'hdmi', name: 'Inputs' }, { icon: 'wifi', name: 'Wi-Fi' }, { icon: 'settings', name: 'Settings' }] }
   ];
@@ -332,9 +337,11 @@ function fillHeroText(ht, it) {
   if (kick) E('div', 'kick', ht, kick);
   E('div', 'ttl clip1', ht, it.name);
   var fr = E('div', 'facts', ht);
-  [['y', String(it.year)], ['t', fmtMin(it.minutes)], ['r', 'IMDb ' + it.rating.toFixed(1)], ['g', it.genres[0] || '']].forEach(function (f) {
+  [['r', 'IMDb ' + it.rating.toFixed(1)], ['g', it.genres[0] || '']].forEach(function (f) {
     if (f[1]) E('span', 'fpill ' + f[0], fr, f[1]);
   });
+  var extra = it.genres.slice(1).join(', ');
+  E('div', 'hmeta clip1', ht, [it.year, fmtMin(it.minutes)].concat(extra ? [extra] : []).join(' \u00B7 '));
   var bd = E('div', 'badges', ht);
   var inst = [], seen = {};
   waysFor(it).forEach(function (g) { g.list.forEach(function (p) { if (seen[p.name]) return; seen[p.name] = 1; if (p.installed && p.name !== 'Stremio') inst.push(p.name); }); });
@@ -375,7 +382,7 @@ function setFocus(zone, a, b) {
   }
   rows.forEach(function (d, i) { d.el.classList.toggle('above', i < S.row); });
   updateWindow();
-  var ty = 530 - ROW_TOPS[S.row];
+  var ty = 24 - ROW_TOPS[S.row];
   $('rows').style.webkitTransform = $('rows').style.transform = 'translateY(' + ty + 'px)';
 }
 
@@ -657,8 +664,8 @@ function buildOverview() {
   var wrap = E('div', 'ovwrap', box), y = 0;
   var nm = [rows[2].items.length, rows[3].items.length];
   var heroItem = rows[2].items[0].item;
-  sec(wrap, 'Top bar (clock left, Search icon right — nothing else)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
-  sec(wrap, 'Hero (follows focus: backdrop, title, fact pills, installed-app pills)', 600, function (b) {
+  sec(wrap, 'Top bar (Search pill left, clock right — nothing else)', 150, function (b) { var c = $('topbar').cloneNode(true); c.removeAttribute('id'); stripFocus(c); b.appendChild(c); });
+  sec(wrap, 'Hero (follows focus: kicker, giant title, IMDb + genre pills, meta line, Play + app pills + plus)', 600, function (b) {
     var hs = E('div', 'hslide on', b), ht = E('div', 'htext on', b);
     fillHero(hs, ht, heroItem);
   });
@@ -667,8 +674,8 @@ function buildOverview() {
     c.querySelector('.strip').style.webkitTransform = c.querySelector('.strip').style.transform = 'none'; c.className = 'row'; b.appendChild(c);
   });
   sec(wrap, 'Watchlist (' + rows[1].items.length + ' saved titles, mixed movies + shows; hidden when empty)', 100 + Math.ceil(rows[1].items.length / 8) * 400, function (b) { wrapCards(b, rows[1], 'Watchlist'); });
-  sec(wrap, 'Movies row (' + nm[0] + ' portrait cards, shown wrapped)', 100 + Math.ceil(nm[0] / 8) * 400, function (b) { wrapCards(b, rows[2], 'Movies'); });
-  sec(wrap, 'Shows row (' + nm[1] + ' portrait cards, shown wrapped)', 100 + Math.ceil(nm[1] / 8) * 400, function (b) { wrapCards(b, rows[3], 'Shows'); });
+  sec(wrap, 'Movies row (' + nm[0] + ' landscape cards, shown wrapped)', 100 + Math.ceil(nm[0] / 8) * 400, function (b) { wrapCards(b, rows[2], 'Movies'); });
+  sec(wrap, 'Shows row (' + nm[1] + ' landscape cards, shown wrapped)', 100 + Math.ceil(nm[1] / 8) * 400, function (b) { wrapCards(b, rows[3], 'Shows'); });
   sec(wrap, 'App shelf (' + rows[4].items.length + ' installed apps)', 300, function (b) {
     var c = rowByKind('apps').el.cloneNode(true); stripFocus(c); c.style.top = '0px'; c.className = 'row'; b.appendChild(c);
   });
