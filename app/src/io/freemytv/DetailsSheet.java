@@ -24,7 +24,7 @@ final class DetailsSheet {
     private static final float WX = 1232, WY = 48, WW = 544, WH = 904;
 
     private static final class Way {
-        String text = "", label = "";
+        String text = "", sub = "", label = "";
         boolean header, installed, stremio;
         Title.Provider provider;
         float y;
@@ -181,36 +181,33 @@ final class DetailsSheet {
         btn2W = Math.max(250, fx.btn.measureText(btn2) + 64);
         ways.clear();
         float y = 84;
-        String[] kinds = {Title.Provider.STREAM, Title.Provider.RENT, Title.Provider.BUY};
-        String[] names = {Ui.tr("Stream"), Ui.tr("Rent"), Ui.tr("Buy")};
-        // Installed apps first across stream, rent and buy; the dimmed "Not installed" ones after (once the details are full).
+        // The mock's groups: every installed way to watch first (streams, then rentals, then buys), the dimmed
+        // "Not installed" ones after (once the details are full), and Stremio last under "Also".
         for (int pass = 0; pass < (t.full ? 2 : 1); pass++) {
-            for (int g = 0; g < 3; g++) {
-                boolean head = false;
-                for (Title.Provider p0 : t.providers) {
-                    if (!kinds[g].equals(p0.kind)) continue;
-                    Title.Provider p = installedVia(p0);
-                    if (p.installed != (pass == 0)) continue;
-                    if (!head) {
-                        Way h = new Way();
-                        h.header = true;
-                        h.text = names[g].toUpperCase(Ui.locale());
-                        h.y = y;
-                        ways.add(h);
-                        y += 44;
-                        head = true;
-                    }
-                    Way w = new Way();
-                    w.provider = p;
-                    w.text = Fx.fit(p.name, fx.wName, 250);
-                    w.installed = p.installed;
-                    w.label = p.installed ? Ui.tr("Installed") : Ui.tr("Not installed");
-                    w.y = y;
-                    ways.add(w);
-                    y += 68;
+            boolean head = false;
+            for (Title.Provider p0 : t.providers) {
+                Title.Provider p = installedVia(p0);
+                if (p.installed != (pass == 0)) continue;
+                if (!head) {
+                    Way h = new Way();
+                    h.header = true;
+                    h.text = (pass == 0 ? Ui.tr("Installed") : Ui.tr("Not installed")).toUpperCase(Ui.locale());
+                    h.y = y;
+                    ways.add(h);
+                    y += 44;
+                    head = true;
                 }
-                if (head) y += 12;
+                Way w = new Way();
+                w.provider = p;
+                w.text = Fx.fit(p.name, fx.wName, 200);
+                w.sub = kindName(p.kind);
+                w.installed = p.installed;
+                w.label = p.installed ? Ui.tr("Installed") : Ui.tr("Not installed");
+                w.y = y;
+                ways.add(w);
+                y += 68;
             }
+            if (head) y += 12;
         }
         if (t.stremio) {
             Way h = new Way();
@@ -230,6 +227,13 @@ final class DetailsSheet {
         }
         waysHeight = y;
         if (idx >= 2 + rowCount()) idx = 1;
+    }
+
+    /** "Stream", "Rent" or "Buy": the kind a way row shows next to its status. */
+    private static String kindName(String kind) {
+        if (Title.Provider.RENT.equals(kind)) return Ui.tr("Rent");
+        if (Title.Provider.BUY.equals(kind)) return Ui.tr("Buy");
+        return Ui.tr("Stream");
     }
 
     /**
@@ -436,10 +440,11 @@ final class DetailsSheet {
             c.drawRoundRect(fx.rect, 40.5f, 40.5f, fx.stroke);
             fx.btn.setColor(fx.tone(Fx.INK, Fx.WHITE));
         } else {
-            fx.fill.setColor(Fx.alpha(fx.tone(Fx.INK, Fx.WHITE), a));
+            // The mock's primary purple: "Watch in <app>" (white ink, day and night).
+            fx.fill.setColor(Fx.alpha(0xFF7C5CFF, a));
             fx.rect.set(l, t, r, b);
             c.drawRoundRect(fx.rect, 42, 42, fx.fill);
-            fx.btn.setColor(fx.tone(0xFFFFFFFF, Fx.INK));
+            fx.btn.setColor(Fx.alpha(0xFFFFFFFF, a));
         }
         c.drawText(text, mx, Fx.base(t, b - t, fx.btn), fx.btn);
         if (focused) fx.ring(c, l, t, r, b, 42, 1);
@@ -490,7 +495,10 @@ final class DetailsSheet {
             int ink = Fx.alpha(fx.ink(), dim);
             if (w.installed) fx.symbol(c, "check", x + 20 + 28, wy + 32, 23, ink);
             fx.wName.setColor(ink);
-            c.drawText(w.text, x + 20 + 52, Fx.base(wy, 64, fx.wName), fx.wName);
+            c.drawText(w.text, x + 20 + 52, Fx.base(wy + 2, 36, fx.wName), fx.wName);
+            fx.dStatus.setColor(ink);
+            if (!w.sub.isEmpty()) c.drawText(Fx.fit(w.sub, fx.dStatus, 180), x + 20 + 52,
+                    Fx.base(wy + 36, 26, fx.dStatus), fx.dStatus);
             fx.wLabel.setColor(ink);
             c.drawText(w.label, x + 20 + 504 - 12, Fx.base(wy, 64, fx.wLabel), fx.wLabel);
         }
