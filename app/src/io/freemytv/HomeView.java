@@ -350,7 +350,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
     Context context() { return getContext(); }
     Handler handler() { return handler; }
     float scale() { return k; }
-    int heroW() { return Math.round(HomeHero.W * k); }
+    int heroW() { return Math.round((HomeHero.W - HomeHero.IMG_X) * k); }   // the hero's picture box (the sheet shares it)
     int heroH() { return Math.round(HomeHero.H * k); }
     void click() { click.move(); }
 

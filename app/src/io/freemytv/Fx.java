@@ -70,7 +70,7 @@ final class Fx {
         dashed.setPathEffect(new DashPathEffect(new float[] {12, 9}, 0));
         shadows.always = true;
         for (TextPaint p : new TextPaint[] {rowCount, count, wLabel}) p.setTextAlign(Paint.Align.RIGHT);
-        for (TextPaint p : new TextPaint[] {tip, badge, cardPh, btn, key, keySmall, schip, toast}) p.setTextAlign(Paint.Align.CENTER);
+        for (TextPaint p : new TextPaint[] {tip, badge, btn, key, keySmall, schip, toast}) p.setTextAlign(Paint.Align.CENTER);
     }
 
     private static TextPaint tp(android.graphics.Typeface face, float size, float spacing) {
@@ -228,6 +228,17 @@ final class Fx {
         c.drawBitmap(image, src, rect2, bitmap);
     }
 
+    /** `image` covering the box l,t,r,b, cropped from its top-right corner (the hero: the picture's top and right edges stay). */
+    void coverImageTopRight(Canvas c, Bitmap image, float l, float t, float r, float b, int alpha) {
+        float bw = r - l, bh = b - t, iw = image.getWidth(), ih = image.getHeight();
+        float s = Math.max(bw / iw, bh / ih);
+        int cw = Math.round(bw / s), ch = Math.round(bh / s);
+        src.set(Math.round(iw) - cw, 0, Math.round(iw), ch);
+        rect2.set(l, t, r, b);
+        bitmap.setAlpha(alpha);
+        c.drawBitmap(image, src, rect2, bitmap);
+    }
+
     /** hsl in 0..360, 0..1, 0..1 to an opaque color. */
     static int hsl(float h, float s, float l) {
         float cc = (1 - Math.abs(2 * l - 1)) * s, hp = (h % 360) / 60f;
@@ -238,28 +249,34 @@ final class Fx {
         return 0xFF000000 | (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
     }
 
-    /** The gradient behind a title with no picture: always the same two hues for the same title. */
+    /** The calm gradient behind a title with no picture (dark, barely tinted): the same hue for the same title. */
     static LinearGradient placeholder(String title, float w, float h) {
         int hue = Math.abs((title == null ? "" : title).hashCode()) % 360;
-        return new LinearGradient(0, 0, w, h, hsl(hue, 0.45f, 0.34f), hsl(hue + 50, 0.5f, 0.16f), Shader.TileMode.CLAMP);
+        return new LinearGradient(0, 0, w, h, hsl(hue, 0.14f, 0.2f), hsl(hue + 40, 0.16f, 0.11f), Shader.TileMode.CLAMP);
     }
 
     /**
-     * Hero backdrop fade: the page color over the picture, opaque on the left and at the bottom (the mock's mask:
-     * left 0 → .85 at 40 % → 1 at 75 %, bottom 1 at 38 % → .7 at 62 % → 0 at 84 %). Small, drawn stretched, made once.
+     * Hero backdrop fade over the top-right picture box (HomeHero.IMG_*): the page color, opaque at the box's left edge
+     * (clear from 52 % across) and at its bottom (clear above 50 %), plus a light veil at the top for the clock (the
+     * mock's .scrim: left 1 → .82 at 14 % → .38 at 32 % → 0 at 52 %; bottom 1 → .8 at 18 % → 0 at 50 %; top .6 → 0
+     * at 24 %). Small, drawn stretched, made once.
      */
     Bitmap heroFade(boolean night) {
         Bitmap cached = night ? fadeNight : fadeDay;
         if (cached != null) return cached;
-        int w = 136, h = 77;
+        int w = 124, h = 62;
         int[] px = new int[w * h];
         for (int y = 0; y < h; y++) {
-            float v = (y + 0.5f) / h, my = v < 0.38f ? 1 : v < 0.62f ? 1 - 0.3f * (v - 0.38f) / 0.24f : v < 0.84f ? 0.7f * (0.84f - v) / 0.22f : 0;
-            float page = (v * 765f) / PAGE_H;
+            float v = (y + 0.5f) / h, b = 1 - v;
+            float fb = b < 0.18f ? 1 - 0.2f * b / 0.18f : b < 0.5f ? 0.8f * (0.5f - b) / 0.32f : 0;
+            float ft = v < 0.24f ? 0.6f * (0.24f - v) / 0.24f : 0;
+            float page = (v * HomeHero.H) / PAGE_H;
             int bg = night ? blend(0xFF1C1C1E, 0xFF0B0B0D, page) : blend(0xFFF5F5F7, 0xFFE2E2E7, page);
             for (int x = 0; x < w; x++) {
-                float u = (x + 0.5f) / w, mx = u < 0.4f ? 0.85f * u / 0.4f : u < 0.75f ? 0.85f + 0.15f * (u - 0.4f) / 0.35f : 1;
-                int a = Math.round(255 * (1 - mx * my));
+                float u = (x + 0.5f) / w;
+                float fl = u < 0.14f ? 1 - 0.18f * u / 0.14f : u < 0.32f ? 0.82f - 0.44f * (u - 0.14f) / 0.18f
+                        : u < 0.52f ? 0.38f * (0.52f - u) / 0.2f : 0;
+                int a = Math.round(255 * (1 - (1 - fl) * (1 - fb) * (1 - ft)));
                 px[y * w + x] = (a << 24) | (bg & 0xFFFFFF);
             }
         }

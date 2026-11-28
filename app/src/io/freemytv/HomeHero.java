@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The hero: the focused card's backdrop (w1280) full-bleed 1920 x 620, fading into the page on the left and bottom,
+ * The hero: the focused card's backdrop (w1280) anchored top-right in 1240 x 620, fading into the page on the left and bottom,
  * then the eyebrow kicker, the giant title (112 px, smaller when long), the gold IMDb chip + genre chips, the meta
  * line and the action pills (primary purple "Play on {best installed app}", the other installed apps, Stremio last,
  * a round "+" that adds the title to the Watchlist). A change crossfades both slides (alpha only, 150 ms). The
@@ -22,6 +22,8 @@ final class HomeHero {
     private static final long FADE_MS = 150, DEBOUNCE_MS = 250;
     private static final Object TAG = new Object();
     static final float X = 0, W = 1920, H = 620;
+    /** The picture's box: top and right edges flush, the title column (x < 680) on the plain page. */
+    static final float IMG_X = 680;
     /** At most 2 installed pills (STEP 0: 2 + Stremio + the + button fit the 980 px hero, 3 don't). */
     private static final int MAX_PILLS = 2;
     private static final float ACTIONS_Y = 514, ACTIONS_H = 72, PILL_GAP = 18;
@@ -60,7 +62,7 @@ final class HomeHero {
     private Slide cur = new Slide(), old;
     private long fadeAt;
     private final Runnable load = this::loadNow;
-    private int imgW = 1920, imgH = 620;
+    private int imgW = 1240, imgH = 620;
 
     HomeHero(HomeView home, Fx fx) {
         this.home = home;
@@ -68,7 +70,7 @@ final class HomeHero {
     }
 
     void size(float k) {
-        imgW = Math.round(W * k);
+        imgW = Math.round((W - IMG_X) * k);
         imgH = Math.round(H * k);
     }
 
@@ -87,8 +89,9 @@ final class HomeHero {
             s.title = t.title;
             s.titlePaint = t.title.length() > 26 ? fx.heroTitleX : t.title.length() > 16 ? fx.heroTitleL : fx.heroTitle;
             s.title = Fx.fit(s.title, s.titlePaint, 900);
-            s.eyebrow = eyebrowFor(t, row).toUpperCase(Ui.locale());
-            s.metaParts = fitMeta(metaParts(t));
+            boolean resume = card.cont != null && ContinueItem.SOURCE_STREMIO.equals(card.cont.source);
+            s.eyebrow = (resume ? Ui.tr("Continue in Stremio") : eyebrowFor(t, row)).toUpperCase(Ui.locale());
+            s.metaParts = fitMeta(metaParts(t, resume ? card.cont.subtitle : ""));
             if (t.rating > 0) {
                 Chip imdb = new Chip();
                 imdb.head = "IMDb";
@@ -159,7 +162,8 @@ final class HomeHero {
     }
 
     /** "2026 · 1h 49m · Actor One, Actor Two" (no genres: those are the chips). */
-    private static String[] metaParts(Title t) {
+    /** "2010 · 1h 50m · Jeff Bridges, Hailee Steinfeld"; a Stremio spot ("S2 E5 · 23 min left") takes the cast's place. */
+    private static String[] metaParts(Title t, String spot) {
         List<String> parts = new ArrayList<>();
         if (t.year > 0) parts.add(String.valueOf(t.year));
         if (t.isMovie() && t.runtime > 0) {
@@ -167,7 +171,9 @@ final class HomeHero {
         } else if (!t.isMovie() && t.seasons > 0) {
             parts.add(Ui.plural("plural|one:{n} season|other:{n} seasons", t.seasons));
         }
-        if (!t.cast.isEmpty()) {
+        if (!spot.isEmpty()) {
+            parts.add(spot);
+        } else if (!t.cast.isEmpty()) {
             String head = t.cast.get(0);
             if (t.cast.size() > 1) head += ", " + t.cast.get(1);
             parts.add(head);
@@ -298,7 +304,7 @@ final class HomeHero {
         boolean night = fx.night > 0.001f;
         float a = Math.min(1, alpha > 0.999f ? 1 : alpha);
         fx.bitmap.setAlpha(Math.round(255 * (1 - fx.night) * a));
-        fx.rect2.set(X, 0, X + W, H);
+        fx.rect2.set(IMG_X, 0, X + W, H);
         if (fx.night < 0.999f) c.drawBitmap(fx.heroFade(false), null, fx.rect2, fx.bitmap);
         if (night) {
             fx.bitmap.setAlpha(Math.round(255 * fx.night * a));
@@ -311,7 +317,7 @@ final class HomeHero {
     private void image(Canvas c, Slide s, float a, long now) {
         if (s.img == null || a <= 0.004f) return;
         float f = ease((now - s.imgAt) / (float) FADE_MS);
-        fx.coverImage(c, s.img, X, 0, X + W, H, Math.round(255 * a * f));
+        fx.coverImageTopRight(c, s.img, IMG_X, 0, X + W, H, Math.round(255 * a * f));
     }
 
     private void text(Canvas c, Slide s, float a, int act, Spring[] actF) {
