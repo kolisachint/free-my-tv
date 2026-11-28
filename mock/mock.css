@@ -178,7 +178,7 @@ h1.xlong { font-size: 68px; }
 #sOv { font-size: 24px; line-height: 1.45; color: var(--ink-2); margin-bottom: 18px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 #sCast { font-size: 20px; color: var(--ink-3); margin-bottom: 36px; }
 #sNote { margin-top: 22px; font-size: 18px; color: var(--ink-3); }
-#sWays { position: absolute; left: 1224px; top: 120px; width: 600px; max-height: 860px; overflow: hidden; padding: 30px 28px 70px; border-radius: 28px; background: rgba(255,255,255,.07); border: 1px solid var(--line); backdrop-filter: blur(24px); }
+#sWays { position: absolute; left: 1224px; top: 120px; width: 600px; min-height: 450px; max-height: 860px; box-sizing: border-box; overflow: hidden; padding: 30px 28px 70px; border-radius: 28px; background: rgba(255,255,255,.07); border: 1px solid var(--line); backdrop-filter: blur(24px); }
 #sWays .hd { font-size: 30px; font-weight: 700; margin-bottom: 8px; }
 #sWays .gh { margin: 22px 0 10px; font-size: 18px; color: var(--ink-3); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .way { position: relative; height: 62px; display: flex; align-items: center; gap: 14px; padding: 0 20px; margin-bottom: 8px; border-radius: 16px; background: var(--glass); border: 1px solid transparent; font-size: 23px; font-weight: 600; transition: all .2s var(--ease); cursor: pointer; }
@@ -350,6 +350,7 @@ html.ovmode, body.ovmode { overflow-y: auto; overflow-x: hidden; height: auto; }
 .art img, .art .fb { object-position: right top; }
 #home > .scrim { left: 680px; right: auto; width: 1240px; top: 0; height: 620px; bottom: auto;
   background:
+    radial-gradient(248px 161px at 1066px 50px, rgba(7,9,12,.55), rgba(7,9,12,0)),
     linear-gradient(90deg, var(--bg) 0%, rgba(7,9,12,.82) 14%, rgba(7,9,12,.38) 32%, rgba(7,9,12,0) 52%),
     linear-gradient(0deg, var(--bg) 0%, rgba(7,9,12,.8) 18%, rgba(7,9,12,0) 50%),
     linear-gradient(180deg, rgba(7,9,12,.6) 0%, rgba(7,9,12,0) 24%); }

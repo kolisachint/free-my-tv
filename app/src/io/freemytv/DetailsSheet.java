@@ -21,7 +21,9 @@ import java.util.List;
  */
 final class DetailsSheet {
     private static final float PX = 48, PY = 40, PW = 1824, PH = 1000;
-    private static final float WX = 1232, WY = 48, WW = 544, WH = 904;
+    private static final float WX = 1232, WY = 100, WW = 544, WH_MIN = 450, WH_MAX = 840;
+    /** The Ways panel: top flush with the poster's, as tall as its rows (at least the poster's height, at most to the footnote). */
+    private float wh = WH_MIN;
     /** The text column (x 392 in the sheet) ends 40 px before the Ways panel. */
     /** A way's name: the row (504) less the check column (52) and the right padding. */
     private static final float NAME_W = 504 - 52 - 24;
@@ -231,6 +233,7 @@ final class DetailsSheet {
             y += 68;
         }
         waysHeight = y;
+        wh = Math.max(WH_MIN, Math.min(WH_MAX, y + 28));
         if (idx >= 2 + rowCount()) idx = 1;
     }
 
@@ -298,7 +301,7 @@ final class DetailsSheet {
         if (w != null) {
             float s = scrollTarget;
             if (w.y - 8 < s + 76) s = w.y - 84;
-            else if (w.y + 72 > s + WH - 16) s = w.y + 72 - (WH - 16);
+            else if (w.y + 72 > s + wh - 16) s = w.y + 72 - (wh - 16);
             scrollTarget = Math.max(0, s);
         } else {
             scrollTarget = 0;
@@ -459,12 +462,12 @@ final class DetailsSheet {
 
     private void drawWays(Canvas c) {
         float x = WX - PX, y = WY - PY;
-        fx.drop(c, x, y, x + WW, y + WH, 36, 4, 12, 0.1f);
-        fx.glass(c, x, y, x + WW, y + WH, 36, 1);
+        fx.drop(c, x, y, x + WW, y + wh, 36, 4, 12, 0.1f);
+        fx.glass(c, x, y, x + WW, y + wh, 36, 1);
         fx.wHead.setColor(fx.ink());
         c.drawText(waysHead, x + 28, Fx.base(y + 20, 52, fx.wHead), fx.wHead);
         c.save();
-        c.clipRect(x, y + 76, x + WW, y + WH - 16);
+        c.clipRect(x, y + 76, x + WW, y + wh - 16);
         float oy = y - scroll.value;
         if (ways.isEmpty()) {
             if (loading) {
@@ -479,7 +482,7 @@ final class DetailsSheet {
         int row = 0;
         for (Way w : ways) {
             float wy = oy + w.y;
-            if (wy > y + WH || wy + 70 < y) {
+            if (wy > y + wh || wy + 70 < y) {
                 if (!w.header) row++;
                 continue;
             }
