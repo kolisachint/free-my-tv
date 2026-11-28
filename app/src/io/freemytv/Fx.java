@@ -276,7 +276,10 @@ final class Fx {
                 float u = (x + 0.5f) / w;
                 float fl = u < 0.14f ? 1 - 0.18f * u / 0.14f : u < 0.32f ? 0.82f - 0.44f * (u - 0.14f) / 0.18f
                         : u < 0.52f ? 0.38f * (0.52f - u) / 0.2f : 0;
-                int a = Math.round(255 * (1 - (1 - fl) * (1 - fb) * (1 - ft)));
+                // A soft pool behind the clock and date (top right), so they read on bright art.
+                float du = (u - 0.86f) / 0.2f, dv = (v - 0.08f) / 0.26f, dd = du * du + dv * dv;
+                float fc = dd < 1 ? 0.55f * (1 - dd) * (1 - dd) : 0;
+                int a = Math.round(255 * (1 - (1 - fl) * (1 - fb) * (1 - ft) * (1 - fc)));
                 px[y * w + x] = (a << 24) | (bg & 0xFFFFFF);
             }
         }
