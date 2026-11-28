@@ -1,0 +1,252 @@
+# Label-gated releases for Free My TV. The version follows app/AndroidManifest.xml.
+#
+# Merging a PR into main with exactly one release:patch, release:minor or release:major
+# label bumps the android:versionName, commits the bump, tags main (vX.Y.Z),
+# creates a draft release and builds it through release-android.yml. Any other
+# merge is a no-op with a summary line. The FIRST release (1.1.0) is always
+# manual via scripts/release.sh: with no previous tag this gate stops before
+# mutating anything.
+name: Release gate
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release-gate
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.ready.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide the bump from PR labels
+        id: decide
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin --tags
+          count=0
+          bump=""
+          for label in $LABELS; do
+            case "$label" in
+              release:patch) count=$((count + 1)); bump=patch ;;
+              release:minor) count=$((count + 1)); bump=minor ;;
+              release:major) count=$((count + 1)); bump=major ;;
+            esac
+          done
+          if [ "$count" != 1 ]; then
+            {
+              echo "## Release gate: no-op"
+              echo
+              echo "PR #$PR_NUMBER merged with $count release labels;"
+              echo "expected exactly one of \`release:patch\`, \`release:minor\`, \`release:major\`."
+              echo "No version bump, tag or release."
+            } >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! prev=$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null); then
+            {
+              echo "## Release gate: no-op"
+              echo
+              echo "No previous version tag: the first release is manual."
+              echo "Run \`DRY_RUN=1 scripts/release.sh 1.1.0\`, then"
+              echo "\`scripts/release.sh 1.1.0\` from synchronized main."
+            } >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          current=$(python3 scripts/bump-version.py show app/AndroidManifest.xml)
+          head_msg=$(git log -1 --pretty=%s)
+          # A merged `chore: release` fallback PR already carries the bump:
+          # tag it instead of bumping twice. Squash merges append " (#N)"
+          # and merge commits wrap the subject, so match the marker with a
+          # version boundary instead of exact equality.
+          if [[ "$head_msg" =~ chore:\ release\ $current([^0-9.]|$) ]]; then
+            tag="v$current"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "tag $tag already exists; refusing to release twice" >&2
+              exit 1
+            fi
+            echo "bumped=false" >>"$GITHUB_OUTPUT"
+            echo "next=$current" >>"$GITHUB_OUTPUT"
+            echo "tag=$tag" >>"$GITHUB_OUTPUT"
+            echo "prev=$prev" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          next=$(python3 - "$current" "$bump" <<'PY'
+          import re, sys
+          current, bump = sys.argv[1], sys.argv[2]
+          m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", current)
+          if not m:
+              sys.exit(f"app/AndroidManifest.xml versionName is not semver: {current!r}")
+          major, minor, patch = map(int, m.groups())
+          if bump == "major":
+              major, minor, patch = major + 1, 0, 0
+          elif bump == "minor":
+              minor, patch = minor + 1, 0
+          else:
+              patch += 1
+          print(f"{major}.{minor}.{patch}")
+          PY
+          )
+          tag="v$next"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "tag $tag already exists; refusing to bump" >&2
+            exit 1
+          fi
+          echo "bumped=true" >>"$GITHUB_OUTPUT"
+          echo "next=$next" >>"$GITHUB_OUTPUT"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "prev=$prev" >>"$GITHUB_OUTPUT"
+      - name: Commit the bump and tag main
+        id: tag
+        if: steps.decide.outputs.tag != ''
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+          NEXT: ${{ steps.decide.outputs.next }}
+          BUMPED: ${{ steps.decide.outputs.bumped }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # The checkout keeps no credentials: authenticate only this push,
+          # then scrub the token from the remote URL.
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          scrub() { git remote set-url origin "https://github.com/${REPO}.git"; }
+          trap scrub EXIT
+          if [ "$BUMPED" = true ]; then
+            python3 scripts/bump-version.py set app/AndroidManifest.xml "$NEXT" >/dev/null
+            git add app/AndroidManifest.xml
+            git commit -q -m "chore: release $NEXT"
+            git tag -a "$TAG" -m "Free My TV $NEXT"
+            # A protected main rejects the push: fall back to a release PR.
+            if git push --atomic origin main "$TAG"; then
+              echo "pushed=true" >>"$GITHUB_OUTPUT"
+            else
+              branch="chore/release-$NEXT"
+              git checkout -qb "$branch"
+              git push -u origin "$branch"
+              echo "pushed=false" >>"$GITHUB_OUTPUT"
+              echo "branch=$branch" >>"$GITHUB_OUTPUT"
+            fi
+          else
+            git tag -a "$TAG" -m "Free My TV $NEXT"
+            git push --atomic origin "$TAG"
+            echo "pushed=true" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Open a release PR when main is protected
+        if: steps.decide.outputs.tag != '' && steps.tag.outputs.pushed == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT: ${{ steps.decide.outputs.next }}
+          BRANCH: ${{ steps.tag.outputs.branch }}
+        run: |
+          set -euo pipefail
+          url=$(gh pr create --base main --head "$BRANCH" \
+            --title "chore: release $NEXT" \
+            --body "Label-gated release: main is protected, so this PR carries the version bump. Label it with the same \`release:*\` label and merge to tag and ship; the gate tags the existing bump instead of bumping twice. Do not push tags by hand.")
+          {
+            echo "## Release gate: release PR"
+            echo
+            echo "Main is protected; pushed \`$BRANCH\` instead of tagging."
+            echo "Merge <$url> to ship the release."
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Draft the release with author notes
+        if: steps.decide.outputs.tag != '' && steps.tag.outputs.pushed != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          NEXT: ${{ steps.decide.outputs.next }}
+          PREV: ${{ steps.decide.outputs.prev }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          take=$(python3 - <<'PY'
+          import os, re
+          body = os.environ.get("PR_BODY", "")
+          m = re.search(r"^###\s+My take\s*$\n?(.*?)(?=^#{1,3}\s|\Z)", body, re.M | re.S)
+          take = m.group(1).strip() if m else ""
+          # Author markdown is untrusted in release notes: drop images, links
+          # and HTML, neutralize fences, and render as a fenced block so
+          # nothing in it becomes release-notes structure.
+          take = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", take)
+          take = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", take)
+          take = re.sub(r"<[^>]*>", "", take)
+          take = take.replace("```", "'''")
+          if len(take) > 4000:
+              take = take[:4000].rstrip() + "\n\n(truncated)"
+          print(take)
+          PY
+          )
+          authors=$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --paginate \
+            --jq '[.[].commit.author.name] | unique | join(", ")')
+          {
+            echo "## Highlights"
+            echo
+            if [ -n "$take" ]; then
+              echo '```text'
+              echo "$take"
+              echo '```'
+            else
+              echo "_The author did not include a \`### My take\` section._"
+            fi
+            echo
+            echo "## Credits"
+            echo
+            echo "Author: @$PR_AUTHOR"
+            echo "Commits: $authors"
+            echo
+            echo "## Changes"
+            echo
+            # shellcheck disable=SC2016
+            git log "$PREV..$TAG" --no-merges --pretty='- %s (%h)' \
+              | grep -vE '^- (chore|build|refactor)(\(.*\))?: ' || true
+          } >notes.md
+          gh release create "$TAG" --draft --verify-tag \
+            --title "Free My TV $NEXT" --notes-file notes.md
+          {
+            echo "## Release gate: drafted $TAG"
+            echo
+            echo "Draft: <https://github.com/$REPO/releases/tag/$TAG>"
+            echo "The Android release workflow builds the APK and publishes"
+            echo "only after every download verifies."
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Mark the tag ready for the Android release
+        id: ready
+        if: steps.decide.outputs.tag != '' && steps.tag.outputs.pushed != 'false'
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: echo "tag=$TAG" >>"$GITHUB_OUTPUT"
+  release:
+    needs: gate
+    if: needs.gate.outputs.tag != ''
+    # The called workflow publishes the release, so it needs write access.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-android.yml
+    with:
+      tag: ${{ needs.gate.outputs.tag }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

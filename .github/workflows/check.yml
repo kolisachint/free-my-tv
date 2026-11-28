@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       # The JDK and SDK the README asks for, not whatever the runner image has (build.sh takes the newest it finds,
       # so a newer android.jar would let through a call that breaks everyone's build).
       - uses: actions/setup-java@v5
@@ -40,4 +42,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: tools/check.sh web
