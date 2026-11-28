@@ -97,6 +97,16 @@ final class Title {
         return rating > 0 ? String.format(Locale.US, "%.1f", rating) : "";
     }
 
+    /** "2026 · Horror · \u2605 7.8" (the card's second line): the year, the first genre and the star rating. */
+    String captionLine() {
+        List<String> parts = new ArrayList<>();
+        if (year > 0) parts.add(String.valueOf(year));
+        if (!genres.isEmpty() && !genres.get(0).isEmpty()) parts.add(genres.get(0));
+        String r = ratingText();
+        if (!r.isEmpty()) parts.add("\u2605 " + r);
+        return String.join(" \u00B7 ", parts);
+    }
+
     /** "year · IMDb 7.7" (the card's second line): "2026 · IMDb 7.7", "2026 · TMDB 7.7" or just the year. */
     String cardLine() {
         String r = ratingText();

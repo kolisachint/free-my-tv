@@ -119,6 +119,9 @@ final class Watchlist {
         }
     }
 
+    /** The row key for this title, or null (nothing we can look the title up by later). */
+    static String keyFor(Title t) { return t == null ? null : valid(t.key()); }
+
     // MARK: - Keys ("movie:603" / "tv:1396"): strings or {kind, id|tmdbId} objects in the JSON
 
     /** Normalizes one items[]/removed[] entry, or null (not a title we can look up). */
@@ -544,6 +547,30 @@ final class Watchlist {
         } catch (Exception e) {
             AppLog.w("watchlist: couldn't save " + f.getName() + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * The hero's + button: the title joins the front of the row (already listed: false, nothing changes).
+     * A tombstone for it goes (re-adding wins, like everywhere else); the next Stremio sync pushes it up.
+     */
+    synchronized boolean add(Title t) {
+        if (t == null) return false;
+        String key = valid(t.key());
+        if (key == null) return false;
+        List<String> order = orderKeys();
+        if (order.contains(key)) return false;
+        order.add(0, key);
+        Set<String> removed = removedKeys();
+        if (removed.remove(key)) writeKeys(removedFile(), new ArrayList<>(removed));
+        writeKeys(orderFile(), order);
+        if (t.imdbId != null && !t.imdbId.isEmpty()) rememberImdb(key, t.imdbId);
+        List<Title> next = new ArrayList<>();
+        next.add(t);
+        for (Title old : titles) if (!old.key().equals(key)) next.add(old);
+        titles = Collections.unmodifiableList(next);
+        saveCache(next);
+        notifyChanged();
+        return true;
     }
 
     /** Hold OK on a card: it leaves the row and stays out until a pushed JSON lists it in items[] again. */
