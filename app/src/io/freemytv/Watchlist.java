@@ -9,6 +9,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -184,6 +185,289 @@ final class Watchlist {
             AppLog.w("watchlist: ignored " + newest.getName() + ": " + e.getMessage());
         }
         for (File f : cands) f.delete();   // consumed (newest wins when adb reached both inboxes)
+    }
+
+    // MARK: - Stremio two-way sync (the owner's Library <=> this row)
+
+    private volatile boolean stremioSyncing;
+
+    /**
+     * Pulls Stremio's library and mirrors both ways (background, silent): additions union both ways, a removal
+     * on either side deletes on the other and leaves a tombstone both sides, re-adding wins. Called on every
+     * home open. No token, no network, or any failure: the row quietly keeps its last copy. Never on the main thread.
+     */
+    void syncStremio() {
+        if (!Stremio.hasKey() || stremioSyncing) return;
+        stremioSyncing = true;
+        Work.io(() -> {
+            try {
+                doSyncStremio();
+            } finally {
+                stremioSyncing = false;
+            }
+        });
+    }
+
+    /**
+     * A hold-OK removal also leaves Stremio right away (the next sync would do it anyway: the tombstone in the
+     * removed file says so). Silent; failures just wait for the next home open.
+     */
+    void mirrorRemoval(Title t) {
+        if (t == null || !Stremio.hasKey()) return;
+        final String name = t.title, kind = t.stremioKind(), key = t.key();
+        final int tmdbId = t.tmdbId;
+        String imdb = t.imdbId;
+        if (imdb == null) imdb = "";
+        final String known = imdb;
+        Work.io(() -> {
+            try {
+                String id = known;
+                if (id.isEmpty() && tmdbId != 0 && Tmdb.hasKey()) id = fetchImdb(key, new Net.Cancel());
+                if (id == null || id.isEmpty()) return;
+                rememberImdb(key, id);
+                List<JSONObject> changes = new ArrayList<>();
+                changes.add(Stremio.newLibraryItem(id, name, kind, true, System.currentTimeMillis()));
+                Stremio.putLibrary(Config.STREMIO_AUTH_KEY.trim(), changes, new Net.Cancel());
+                pushedDelete(id);   // pushed: if it shows up there again, that's a re-add, not our delete pending
+                AppLog.w("watchlist sync: removal of " + id + " mirrored to Stremio");
+            } catch (Exception e) {
+                AppLog.w("watchlist sync: mirror removal: " + e.getMessage());
+            }
+        });
+    }
+
+    private File imdbFile() { return new File(context.getFilesDir(), "watchlist-imdb.json"); }
+    private File pushedFile() { return new File(context.getFilesDir(), "watchlist-stremio-deleted.json"); }
+    private File firstSyncFile() { return new File(context.getFilesDir(), "watchlist-stremio-first.json"); }
+
+    private void doSyncStremio() {
+        String authKey = Config.STREMIO_AUTH_KEY.trim();
+        if (authKey.isEmpty()) return;
+        Net.Cancel cancel = new Net.Cancel();
+        List<Stremio.LibItem> lib;
+        try {
+            lib = Stremio.parseLibrary(Stremio.getLibrary(authKey, cancel));
+        } catch (Exception e) {
+            AppLog.w("watchlist sync: pull: " + e.getMessage());
+            return;
+        }
+        Map<String, Stremio.LibItem> remoteMeta = new LinkedHashMap<>();
+        Set<String> remote = new HashSet<>(), tombRemote = new HashSet<>();
+        for (Stremio.LibItem e : lib) {
+            remoteMeta.put(e.imdbId, e);
+            if (e.removed) tombRemote.add(e.imdbId); else remote.add(e.imdbId);
+        }
+        Map<String, String> imdbMap = readImdbMap();
+        List<String> order = orderKeys();
+        List<String> tombKeys = new ArrayList<>(removedKeys());
+        // Local keys to imdb ids (tt keys carry theirs; resolved titles and the saved map know the rest).
+        Set<String> local = new HashSet<>(), tombLocal = new HashSet<>();
+        Map<String, String> keyOfImdb = new HashMap<>(), imdbOfTombKey = new HashMap<>();
+        List<String> unknown = new ArrayList<>();
+        for (String key : order) {
+            String imdb = imdbOf(key, imdbMap);
+            if (imdb == null) unknown.add(key); else { local.add(imdb); keyOfImdb.put(imdb, key); }
+        }
+        for (String key : tombKeys) {
+            String imdb = imdbOf(key, imdbMap);
+            if (imdb == null) unknown.add(key); else { tombLocal.add(imdb); imdbOfTombKey.put(key, imdb); }
+        }
+        // The unknown ones via TMDB external_ids (a few at a time); failures stay local-only this round.
+        if (!unknown.isEmpty() && Tmdb.hasKey()) {
+            Map<String, String> found = new LinkedHashMap<>();
+            List<Runnable> jobs = new ArrayList<>();
+            for (String key : unknown) {
+                jobs.add(() -> {
+                    try {
+                        String imdb = fetchImdb(key, cancel);
+                        if (imdb != null) { synchronized (found) { found.put(key, imdb); } }
+                    } catch (Exception e) {
+                        AppLog.w("watchlist sync: no imdb for " + key + ": " + e.getMessage());
+                    }
+                });
+            }
+            Work.all(jobs);
+            for (Map.Entry<String, String> e : found.entrySet()) {
+                imdbMap.put(e.getKey(), e.getValue());
+                if (order.contains(e.getKey())) { local.add(e.getValue()); keyOfImdb.put(e.getValue(), e.getKey()); }
+                else { tombLocal.add(e.getValue()); imdbOfTombKey.put(e.getKey(), e.getValue()); }
+            }
+            if (!found.isEmpty()) writeImdbMap(imdbMap);
+        }
+        if (cancel.isCancelled()) return;
+        Stremio.SyncPlan p = Stremio.plan(local, tombLocal, remote, tombRemote);
+        boolean first = !firstSyncFile().isFile();
+        Set<String> pushed = new HashSet<>(readKeys(pushedFile()));
+        // Re-added on the Stremio side wins: tombstoned here, our deletion already pushed, present there again.
+        Set<String> readded = new HashSet<>(p.deleteRemote);
+        readded.retainAll(pushed);
+        p.deleteRemote.removeAll(readded);
+        long now = System.currentTimeMillis();
+        Map<String, Title> byKey = new LinkedHashMap<>();
+        for (Title t : titles) byKey.put(t.key(), t);
+        List<JSONObject> changes = new ArrayList<>();
+        // Push: everything local that Stremio doesn't list (on the first sync, that's the one-time push of the row).
+        for (String imdb : p.pushUp) {
+            String key = keyOfImdb.get(imdb);
+            Title t = key == null ? null : byKey.get(key);
+            try {
+                if (t == null && key != null) t = fetch(key, cancel);
+                if (t == null) continue;
+                if (t.title.isEmpty()) continue;
+                changes.add(Stremio.newLibraryItem(imdb, t.title, t.stremioKind(), false, now));
+            } catch (Exception e) {
+                AppLog.w("watchlist sync: no details for " + key + ": " + e.getMessage());
+            }
+        }
+        // Delete remotely what was removed here (name/type come from Stremio's own copy).
+        for (String imdb : p.deleteRemote) {
+            Stremio.LibItem e = remoteMeta.get(imdb);
+            if (e == null) continue;
+            try {
+                changes.add(Stremio.newLibraryItem(imdb, e.name.isEmpty() ? imdb : e.name, e.type, true, now));
+            } catch (Exception e2) {
+                AppLog.w("watchlist sync: tombstone for " + imdb + ": " + e2.getMessage());
+            }
+        }
+        boolean pushedOk = true;
+        if (!changes.isEmpty()) {
+            try {
+                Stremio.putLibrary(authKey, changes, cancel);
+            } catch (Exception e) {
+                pushedOk = false;   // the pull below still applies: it mirrors what the server just told us
+                AppLog.w("watchlist sync: push: " + e.getMessage());
+            }
+        }
+        if (pushedOk) {
+            for (String imdb : p.deleteRemote) pushed.add(imdb);
+            for (String imdb : p.pushUp) pushed.remove(imdb);   // present again: a later removal must push anew
+            writeKeys(pushedFile(), new ArrayList<>(pushed));
+            if (first) {
+                try {
+                    firstSyncFile().createNewFile();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        // Pull: remote-only items join the row as type:tt keys (the normal pipeline resolves them via /find).
+        List<String> next = new ArrayList<>(order);
+        boolean changed = false;
+        for (String imdb : p.addLocal) {
+            Stremio.LibItem e = remoteMeta.get(imdb);
+            String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
+            if (!next.contains(key) && !tombKeys.contains(key)) { next.add(key); changed = true; }
+        }
+        // Remote removals become local tombstones (never listed again until re-added anywhere).
+        Set<String> removed = new HashSet<>(tombKeys);
+        for (String imdb : p.tombstone) {
+            Stremio.LibItem e = remoteMeta.get(imdb);
+            String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
+            if (next.remove(key)) changed = true;
+            if (removed.add(key)) changed = true;
+        }
+        // Re-added on the Stremio side: back in the row, tombstones cleared both sides.
+        for (String imdb : readded) {
+            for (Map.Entry<String, String> e : imdbOfTombKey.entrySet()) {
+                if (!e.getValue().equals(imdb)) continue;
+                if (removed.remove(e.getKey())) changed = true;
+                if (!next.contains(e.getKey())) { next.add(e.getKey()); changed = true; }
+            }
+            pushed.remove(imdb);
+        }
+        // Re-added locally (pushed up above): any tombstone for the same title goes.
+        for (String imdb : p.pushUp) {
+            for (String key : new ArrayList<>(removed)) {
+                String m = imdbOf(key, imdbMap);
+                if (imdb.equals(m)) { removed.remove(key); changed = true; }
+            }
+            pushed.remove(imdb);
+        }
+        if (!readded.isEmpty() || !p.pushUp.isEmpty()) writeKeys(pushedFile(), new ArrayList<>(pushed));
+        if (changed) {
+            writeKeys(removedFile(), new ArrayList<>(removed));
+            writeKeys(orderFile(), next);
+            AppLog.w("watchlist sync: +" + p.addLocal.size() + " from Stremio, +" + p.pushUp.size()
+                    + " up, -" + p.deleteRemote.size() + " remote, " + p.tombstone.size() + " tombstoned");
+            refresh();   // resolves the new keys, drops what's gone, rechecks the apps
+        } else if (first && pushedOk) {
+            try {
+                firstSyncFile().createNewFile();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** The imdb id for a local key (null: unknown yet). Titles, tt keys and the saved map know it. */
+    private String imdbOf(String key, Map<String, String> map) {
+        int cut = key.indexOf(':');
+        if (cut > 0 && key.substring(cut + 1).startsWith("tt")) return key.substring(cut + 1);
+        String saved = map.get(key);
+        if (saved != null && !saved.isEmpty()) return saved;
+        for (Title t : titles) if (t.key().equals(key) && t.imdbId != null && !t.imdbId.isEmpty()) return t.imdbId;
+        return null;
+    }
+
+    /** TMDB external_ids for a numeric key (null when TMDB has none). Blocking: call it off the main thread. */
+    private String fetchImdb(String key, Net.Cancel c) throws Exception {
+        int cut = key.indexOf(':');
+        if (cut <= 0) return null;
+        String raw = key.substring(cut + 1);
+        if (raw.startsWith("tt")) return raw;
+        if (!raw.matches("[0-9]+")) return null;
+        String id = Tmdb.get("/" + key.substring(0, cut) + "/" + raw + "/external_ids", c).optString("imdb_id");
+        return id.isEmpty() ? null : id;
+    }
+
+    private Map<String, String> readImdbMap() {
+        Map<String, String> out = new LinkedHashMap<>();
+        try {
+            File f = imdbFile();
+            if (!f.isFile()) return out;
+            byte[] b = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int n = 0, r;
+                while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+            }
+            JSONObject o = new JSONObject(new String(b, StandardCharsets.UTF_8));
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (keyOf(k) != null) out.put(k, o.optString(k));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private void writeImdbMap(Map<String, String> map) {
+        try {
+            JSONObject o = new JSONObject();
+            for (Map.Entry<String, String> e : map.entrySet()) o.put(e.getKey(), e.getValue());
+            byte[] b = o.toString().getBytes(StandardCharsets.UTF_8);
+            File f = imdbFile(), tmp = new File(f.getPath() + ".tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) { out.write(b); }
+            if (!tmp.renameTo(f)) AppLog.w("watchlist: couldn't save the imdb map");
+        } catch (Exception e) {
+            AppLog.w("watchlist: couldn't save the imdb map: " + e.getMessage());
+        }
+    }
+
+    private void rememberImdb(String key, String imdb) {
+        try {
+            Map<String, String> map = readImdbMap();
+            if (imdb.equals(map.get(key))) return;
+            map.put(key, imdb);
+            writeImdbMap(map);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void pushedDelete(String imdb) {
+        try {
+            Set<String> pushed = new HashSet<>(readKeys(pushedFile()));
+            if (pushed.add(imdb)) writeKeys(pushedFile(), new ArrayList<>(pushed));
+        } catch (Exception ignored) {
+        }
     }
 
     /** Hold OK on a card: it leaves the row and stays out until a pushed JSON lists it in items[] again. */

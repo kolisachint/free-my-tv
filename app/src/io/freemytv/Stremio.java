@@ -10,8 +10,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TimeZone;
 
 /**
@@ -96,6 +98,112 @@ final class Stremio {
     /** The request body: all library items. */
     static String request(String authKey) throws org.json.JSONException {
         return new JSONObject().put("authKey", authKey).put("collection", "libraryItem").put("ids", new JSONArray()).put("all", true).toString();
+    }
+
+    // MARK: - Library sync (two-way with the Watchlist row; shapes verified against stremio-core's datastore code:
+    // datastoreGet {authKey, collection:"libraryItem", ids, all} -> {result:[LibraryItem]}; datastorePut
+    // {authKey, collection:"libraryItem", changes:[LibraryItem]} -> {success:{}}. Removals are puts with
+    // removed:true and a fresh _mtime (core has no datastoreRemove); merges are last-writer-wins on _mtime.
+    // LibraryItem has no watch-later flag, so the whole movie/series library is what syncs.
+
+    /** datastorePut (additions and `removed:true` deletions alike). */
+    private static final String PUT_API = "https://api.strem.io/api/datastorePut";
+
+    /** One library entry that matters for the sync (present or removed). */
+    static final class LibItem {
+        String imdbId = "", name = "", type = "";   // type: "movie" or "series"
+        boolean removed;
+        long mtime;
+    }
+
+    /**
+     * Every movie/series entry in a datastoreGet answer, removed ones included (their tombstones mirror both
+     * ways). Pure: tools/TestData.java runs it with a fixture.
+     */
+    static List<LibItem> parseLibrary(JSONObject root) {
+        List<LibItem> out = new ArrayList<>();
+        JSONArray result = root.optJSONArray("result");
+        for (int i = 0; result != null && i < result.length(); i++) {
+            JSONObject o = result.optJSONObject(i);
+            if (o == null) continue;
+            String type = o.optString("type");
+            if (!type.equals("movie") && !type.equals("series")) continue;
+            String id = o.optString("_id");
+            if (!id.startsWith("tt")) continue;
+            LibItem e = new LibItem();
+            e.imdbId = id;
+            e.name = o.optString("name");
+            e.type = type;
+            e.removed = o.optBoolean("removed");
+            e.mtime = time(o.optString("_mtime"), 0);
+            out.add(e);
+        }
+        return out;
+    }
+
+    /** "2026-11-28T12:34:56Z" (UTC) for the _ctime/_mtime of the items we put. */
+    static String iso(long ms) {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new java.util.Date(ms));
+    }
+
+    /**
+     * A library item to put: brand-new ones (`removed` false) and deletions (`removed` true, same shape with a
+     * fresh _mtime so ours wins the merge). Matches stremio-core's LibraryItem JSON (posterShape "poster",
+     * explicit nulls, behaviorHints). Pure: TestData checks it.
+     */
+    static JSONObject newLibraryItem(String imdbId, String name, String type, boolean removed, long nowMs)
+            throws org.json.JSONException {
+        JSONObject state = new JSONObject().put("lastWatched", JSONObject.NULL).put("timeWatched", 0).put("timeOffset", 0)
+                .put("overallTimeWatched", 0).put("timesWatched", 0).put("flaggedWatched", 0).put("duration", 0)
+                .put("video_id", JSONObject.NULL).put("watched", JSONObject.NULL).put("noNotif", false);
+        JSONObject hints = new JSONObject().put("defaultVideoId", JSONObject.NULL).put("featuredVideoId", JSONObject.NULL)
+                .put("hasScheduledVideos", false);
+        String when = iso(nowMs);
+        return new JSONObject().put("_id", imdbId).put("name", name).put("type", type).put("poster", JSONObject.NULL)
+                .put("posterShape", "poster").put("removed", removed).put("temp", false)
+                .put("_ctime", when).put("_mtime", when).put("state", state).put("behaviorHints", hints);
+    }
+
+    /** The datastorePut body for the items (never includes the key in any log: callers keep it out). */
+    static String putRequest(String authKey, JSONArray changes) throws org.json.JSONException {
+        return new JSONObject().put("authKey", authKey).put("collection", "libraryItem").put("changes", changes).toString();
+    }
+
+    /** The whole library (present and removed entries). Throws on a network or API error. */
+    static JSONObject getLibrary(String authKey, Net.Cancel cancel) throws Exception {
+        return new JSONObject(Net.postJson(API, request(authKey), "Stremio", cancel));
+    }
+
+    /** Puts the items; throws when the API answers with an error. */
+    static void putLibrary(String authKey, List<JSONObject> changes, Net.Cancel cancel) throws Exception {
+        JSONArray a = new JSONArray();
+        for (JSONObject o : changes) a.put(o);
+        JSONObject root = new JSONObject(Net.postJson(PUT_API, putRequest(authKey, a), "Stremio", cancel));
+        JSONObject err = root.optJSONObject("error");
+        if (err != null) throw new java.io.IOException("Stremio library: " + err.optString("message", "rejected"));
+    }
+
+    /** What each side must do so both end up the same (all sets hold imdb ids). Pure: TestData checks it. */
+    static final class SyncPlan {
+        Set<String> addLocal = new HashSet<>();    // only on Stremio: resolve into the row
+        Set<String> pushUp = new HashSet<>();     // only local (or re-added after a remote removal): PUT it present
+        Set<String> deleteRemote = new HashSet<>(); // removed locally but still present remotely: PUT it removed
+        Set<String> tombstone = new HashSet<>();  // removed remotely, never listed locally: remember so it never resurrects
+    }
+
+    /**
+     * The two-way merge. Additions union both ways; a removal on either side deletes on the other and leaves a
+     * tombstone both sides; re-adding on either side wins over tombstones and the item returns both sides.
+     */
+    static SyncPlan plan(Set<String> local, Set<String> tombLocal, Set<String> remote, Set<String> tombRemote) {
+        SyncPlan p = new SyncPlan();
+        for (String id : remote) if (!local.contains(id) && !tombLocal.contains(id)) p.addLocal.add(id);
+        for (String id : local) if (!remote.contains(id)) p.pushUp.add(id);
+        for (String id : tombLocal) if (remote.contains(id)) p.deleteRemote.add(id);
+        for (String id : tombRemote) if (!local.contains(id) && !tombLocal.contains(id)) p.tombstone.add(id);
+        return p;
     }
 
     /**

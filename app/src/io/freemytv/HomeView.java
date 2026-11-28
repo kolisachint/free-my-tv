@@ -361,6 +361,7 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         recs.refresh();
         Watchlist.get(getContext().getApplicationContext()).addListener(dataListener);
         Watchlist.get(getContext().getApplicationContext()).refresh();
+        Watchlist.get(getContext().getApplicationContext()).syncStremio();   // two-way with Stremio's library (background, silent)
         data.refreshIfStale();
         wifi.start(state -> { setWifi(state); wake(); });
         Photos.importInbox(getContext(), () -> { });   // photos a computer just sent
@@ -2417,7 +2418,12 @@ final class HomeView extends View implements Choreographer.FrameCallback {
         okHeld = true;   // the release opens nothing
         click.open();
         Watchlist.get(getContext()).remove(card.title.key());
-        showToast(Ui.trf("Removed \"{title}\" from Watchlist", "title", card.title.title));
+        if (Stremio.hasKey()) {
+            Watchlist.get(getContext()).mirrorRemoval(card.title);
+            showToast(Ui.trf("Removed \"{title}\" from Watchlist (also leaves Stremio)", "title", card.title.title));
+        } else {
+            showToast(Ui.trf("Removed \"{title}\" from Watchlist", "title", card.title.title));
+        }
     }
 
     // MARK: - Moving apps on the shelf
