@@ -36,6 +36,8 @@ final class Spring {
     }
 
     boolean settled() {
-        return Math.abs(value - target) < 0.0008f && Math.abs(velocity) < 0.004f;
+        // Pixel springs (rows at y 2000+) can't get within 0.0008 in float: allow a few ulps, or they never settle and redraw forever.
+        float near = Math.max(0.0008f, Math.ulp(target) * 16);
+        return Math.abs(value - target) < near && Math.abs(velocity) < Math.max(0.004f, near * 8);
     }
 }
