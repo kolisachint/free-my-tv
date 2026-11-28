@@ -132,6 +132,7 @@ final class HomeRows {
                 c.name = it.title;
                 boolean stremio = ContinueItem.SOURCE_STREMIO.equals(it.source);
                 c.line2 = stremio ? it.subtitle : it.sourceName;   // "S2 E5 · 23 min left", or the app it was opened in
+                if (c.line2.isEmpty()) c.line2 = it.progress > 0.01f ? Ui.trf("{n}% watched", "n", String.valueOf(Math.round(it.progress * 100))) : Ui.tr("Resume");
                 c.tag = stremio ? tagOf(it) : "";   // "S2E5" on the picture (series with a known spot)
                 c.isNew = false;
                 c.url = it.backdropUrl(300);   // w300 like the other cards: the picture is a background for the title
@@ -392,7 +393,7 @@ final class HomeRows {
             fx.rect.set(0, 0, w, h);
             c.drawRoundRect(fx.rect, rad, rad, fx.fill);
             fx.fill.setShader(null);
-            cd.phText.getPaint().setColor(Fx.alpha(0xFFFFFFFF, a));
+            cd.phText.getPaint().setColor(Fx.alpha(0xB8FFFFFF, a));   // calm: the title dimmed on the dark tile
             c.save();
             c.translate(20, (h - cd.phText.getHeight()) / 2f);
             cd.phText.draw(c);

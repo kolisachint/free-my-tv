@@ -22,6 +22,10 @@ import java.util.List;
 final class DetailsSheet {
     private static final float PX = 48, PY = 40, PW = 1824, PH = 1000;
     private static final float WX = 1232, WY = 48, WW = 544, WH = 904;
+    /** The text column (x 392 in the sheet) ends 40 px before the Ways panel. */
+    /** A way's name: the row (504) less the check column (52) and the right padding. */
+    private static final float NAME_W = 504 - 52 - 24;
+    private static final int TEXT_W = (int) (WX - PX - 40 - 392);
 
     private static final class Way {
         String text = "", sub = "", label = "";
@@ -62,8 +66,10 @@ final class DetailsSheet {
         int[] page = {0xFFF5F5F7, 0xFF1C1C1E};
         for (int i = 0; i < 2; i++) {
             int clear = page[i] & 0xFFFFFF;
-            fadeL[i] = new LinearGradient(500, 0, 1300, 0, page[i], clear, Shader.TileMode.CLAMP);
-            fadeB[i] = new LinearGradient(0, 300, 0, 720, clear, page[i], Shader.TileMode.CLAMP);
+            int veil = (0xE6 << 24) | clear, half = (0x59 << 24) | clear;
+            fadeL[i] = new LinearGradient(560, 0, 1570, 0, new int[] {page[i], veil, half, clear},
+                    new float[] {0, 0.3f, 0.55f, 1}, Shader.TileMode.CLAMP);
+            fadeB[i] = new LinearGradient(0, 320, 0, 711, clear, page[i], Shader.TileMode.CLAMP);
         }
         footnote = Ui.tr("Where-to-watch data: JustWatch via TMDB");
         waysHead = Ui.tr("Ways to watch");
@@ -161,10 +167,10 @@ final class DetailsSheet {
 
     private void rebuild() {
         Title t = title;
-        meta = Fx.fit(t.metaLine() + (t.ratingText().isEmpty() ? "" : " \u00B7 " + (t.imdbRating ? "IMDb " : "TMDB ") + t.ratingText()), fx.sMeta, 800);
-        cast = t.cast.isEmpty() ? "" : Fx.fit(Ui.trf("Cast: {names}", "names", String.join(", ", t.cast)), fx.sCast, 800);
-        titleLayout = Fx.layout(t.title, fx.sTitle, 800, 2, Layout.Alignment.ALIGN_NORMAL, 68 - fx.sTitle.getFontSpacing());
-        overview = Fx.layout(t.overview, fx.sOv, 800, 5, Layout.Alignment.ALIGN_NORMAL, 40 - fx.sOv.getFontSpacing());
+        meta = Fx.fit(t.metaLine() + (t.ratingText().isEmpty() ? "" : " \u00B7 " + (t.imdbRating ? "IMDb " : "TMDB ") + t.ratingText()), fx.sMeta, TEXT_W);
+        cast = t.cast.isEmpty() ? "" : Fx.fit(Ui.trf("Cast: {names}", "names", String.join(", ", t.cast)), fx.sCast, TEXT_W);
+        titleLayout = Fx.layout(t.title, fx.sTitle, TEXT_W, 2, Layout.Alignment.ALIGN_NORMAL, 68 - fx.sTitle.getFontSpacing());
+        overview = Fx.layout(t.overview, fx.sOv, TEXT_W, 5, Layout.Alignment.ALIGN_NORMAL, 40 - fx.sOv.getFontSpacing());
         posterGradient = Fx.placeholder(t.title, 300, 450);
         btn1 = t.full && t.trailerYouTubeId.isEmpty() ? Ui.tr("Find trailer") : Ui.tr("Play trailer");
         String app = null;
@@ -199,10 +205,9 @@ final class DetailsSheet {
                 }
                 Way w = new Way();
                 w.provider = p;
-                w.text = Fx.fit(p.name, fx.wName, 200);
-                w.sub = kindName(p.kind);
+                w.text = Fx.fit(p.name, fx.wName, NAME_W);
+                w.sub = kindName(p.kind) + (p.installed ? "" : " \u00B7 " + Ui.tr("Not installed"));
                 w.installed = p.installed;
-                w.label = p.installed ? Ui.tr("Installed") : Ui.tr("Not installed");
                 w.y = y;
                 ways.add(w);
                 y += 68;
@@ -220,7 +225,7 @@ final class DetailsSheet {
             w.stremio = true;
             w.installed = true;
             w.text = "Stremio";
-            w.label = Ui.tr("via Stremio");
+            w.sub = Ui.tr("via Stremio");
             w.y = y;
             ways.add(w);
             y += 68;
@@ -370,16 +375,17 @@ final class DetailsSheet {
             float s = Math.max(1264f / bg.getWidth(), 711f / bg.getHeight());
             c.scale(s, s);
             fx.shaded.setShader(bgShader);
-            fx.shaded.setAlpha(Math.round(255 * 0.42f));
+            fx.shaded.setAlpha(Math.round(255 * 0.8f));
             c.drawRoundRect(0, 0, 1264 / s, 711 / s, 48 / s, 48 / s, fx.shaded);
             fx.shaded.setShader(null);
             c.restore();
         }
+        // The picture sits top-right; the page covers its left (the text column) and its bottom.
         fx.fill.setColor(0xFF000000);
         fx.fill.setShader(fadeL[ni]);
-        c.drawRect(500, 0, 1300, 720, fx.fill);
+        c.drawRect(560, 0, 1570, 711, fx.fill);
         fx.fill.setShader(fadeB[ni]);
-        c.drawRect(500, 300, 1824, 720, fx.fill);
+        c.drawRect(560, 320, 1824, 712, fx.fill);
         fx.fill.setShader(null);
         // Poster
         fx.drop(c, 48, 60, 348, 510, 20, 4, 12, 0.3f);
@@ -480,8 +486,8 @@ final class DetailsSheet {
             if (w.header) {
                 fx.wGroup.setColor(fx.dim());
                 c.drawText(w.text, x + 28, Fx.base(wy, 36, fx.wGroup), fx.wGroup);
-                fx.fill.setColor(0xFF8E8E93);
-                c.drawRect(x + 28, wy + 34, x + 508, wy + 36, fx.fill);
+                fx.fill.setColor(Fx.alpha(fx.dim(), 0.35f));
+                c.drawRect(x + 28, wy + 35, x + 508, wy + 36, fx.fill);
                 continue;
             }
             boolean focused = idx == 2 + row++;
@@ -497,10 +503,12 @@ final class DetailsSheet {
             fx.wName.setColor(ink);
             c.drawText(w.text, x + 20 + 52, Fx.base(wy + 2, 36, fx.wName), fx.wName);
             fx.dStatus.setColor(ink);
-            if (!w.sub.isEmpty()) c.drawText(Fx.fit(w.sub, fx.dStatus, 180), x + 20 + 52,
+            if (!w.sub.isEmpty()) c.drawText(Fx.fit(w.sub, fx.dStatus, NAME_W), x + 20 + 52,
                     Fx.base(wy + 36, 26, fx.dStatus), fx.dStatus);
-            fx.wLabel.setColor(ink);
-            c.drawText(w.label, x + 20 + 504 - 12, Fx.base(wy, 64, fx.wLabel), fx.wLabel);
+            if (!w.label.isEmpty()) {
+                fx.wLabel.setColor(ink);
+                c.drawText(w.label, x + 20 + 504 - 12, Fx.base(wy, 64, fx.wLabel), fx.wLabel);
+            }
         }
         c.restore();
     }
