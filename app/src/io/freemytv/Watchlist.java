@@ -414,7 +414,29 @@ final class Watchlist {
             writeIds(syncedFile(), synced);
             if (first) writeFirstSyncMarker(marker);
         }
-        // Pull: new remote-only items join the row as type:tt keys (the normal pipeline resolves them via /find).
+        // Canonical keys for the pull (numeric TMDB ids: what Title.key(), the cache and rebuild match).
+        // A raw type:tt key would never match its resolved title, so resolve it now, off the lock (fetch()
+        // hits the network); unresolvable ones are skipped and retried next sync.
+        Map<String, String> pullKey = new LinkedHashMap<>();
+        for (String imdb : p.addLocal) {
+            Stremio.LibItem e = remoteMeta.get(imdb);
+            String key = ((e != null && "series".equals(e.type)) ? "tv:" : "movie:") + imdb;
+            if (imdb.startsWith("tt") && Tmdb.hasKey()) {
+                try {
+                    Title t = fetch(key, cancel);
+                    if (t == null || t.key().isEmpty()) {
+                        AppLog.w("watchlist sync: no TMDB details for " + imdb + "; retry next time");
+                        continue;
+                    }
+                    key = t.key();
+                } catch (Exception ex) {
+                    AppLog.w("watchlist sync: no TMDB details for " + imdb + ": " + ex.getMessage());
+                    continue;
+                }
+            }
+            pullKey.put(imdb, key);
+        }
+        if (cancel.isCancelled()) return;
         // The merge runs under fileLock on the files as they are NOW, so a hold-OK removal or a + add on the TV
         // while the network ran never loses to this sync's stale snapshot (deltas only, never a wholesale write).
         boolean changed;
@@ -429,10 +451,12 @@ final class Watchlist {
                 if (imdb != null) { localNow.add(imdb); keyOfNow.put(imdb, key); }
             }
             changed = false;
-            for (String imdb : p.addLocal) {
-                Stremio.LibItem e = remoteMeta.get(imdb);
-                String key = (e != null && "series".equals(e.type) ? "tv:" : "movie:") + imdb;
-                if (!next.contains(key) && !removed.contains(key)) { next.add(key); pulled.add(imdb); changed = true; }
+            for (Map.Entry<String, String> pe : pullKey.entrySet()) {
+                if (!next.contains(pe.getValue()) && !removed.contains(pe.getValue())) {
+                    next.add(pe.getValue());
+                    pulled.add(pe.getKey());
+                    changed = true;
+                }
             }
             // Remote removals become local tombstones (never listed again until re-added anywhere).
             for (String imdb : p.tombstone) {
