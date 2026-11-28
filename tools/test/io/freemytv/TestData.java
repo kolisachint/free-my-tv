@@ -69,9 +69,12 @@ public class TestData {
         // Old unsynced items are neither imported nor deleted.
         Stremio.SyncPlan q = Stremio.plan(set(), set("x"), set("x"), set("y"), set(), ct, 1000L);
         check(q.deleteRemote.isEmpty() && q.tombstone.isEmpty(), "unsynced old items untouched both ways");
-        // Re-adding on either side wins over tombstones.
+        // Removed remotely, never synced: left alone entirely (never pushed, never adopted).
         Stremio.SyncPlan r = Stremio.plan(set("a"), set(), set(), set("a"), set(), ct, 1000L);
-        check(r.pushUp.equals(set("a")) && r.tombstone.isEmpty(), "local re-add after a remote removal goes back up");
+        check(r.pushUp.isEmpty() && r.tombstone.isEmpty() && r.dropLocal.isEmpty(), "unsynced remote removal is never touched");
+        // Tracked and removed remotely: the owner deleted it there, so it drops locally instead of going back up.
+        Stremio.SyncPlan s2 = Stremio.plan(set("a"), set(), set(), set("a"), set("a"), ct, 1000L);
+        check(s2.pushUp.isEmpty() && s2.dropLocal.equals(set("a")), "tracked remote removal is adopted, not re-pushed");
         // The datastorePut body (core's shape: collection + changes).
         java.util.List<org.json.JSONObject> changes = new java.util.ArrayList<>();
         changes.add(Stremio.newLibraryItem("tt1375666", "Inception", "movie", false, 1764000000000L));

@@ -190,16 +190,18 @@ final class Stremio {
     /** What each side must do so both end up the same (all sets hold imdb ids). Pure: TestData checks it. */
     static final class SyncPlan {
         Set<String> addLocal = new HashSet<>();    // new on Stremio (created at/after the first-sync marker): resolve into the row
-        Set<String> pushUp = new HashSet<>();     // only local: PUT it present (the first sync pushes the whole row)
+        Set<String> pushUp = new HashSet<>();     // only local, never removed remotely: PUT it present
         Set<String> deleteRemote = new HashSet<>(); // removed locally, tracked, still present remotely: PUT it removed
         Set<String> tombstone = new HashSet<>();  // removed remotely, tracked, never listed locally: remember so it never resurrects
+        Set<String> dropLocal = new HashSet<>();  // present locally, removed remotely, tracked: the owner deleted it there, drop it here too
     }
 
     /**
      * The merge (NEW-ADDS-ONLY on the pull side). Push: everything local that's missing remotely goes up. Pull:
      * only remote items created at/after `since` are adopted, so the owner's old unsynced library never floods the
-     * row; `synced` (locally present or previously synced ids) gates both adoption and remote deletion, so old
-     * unsynced Stremio items are neither imported nor deleted. Re-adding on either side wins over tombstones.
+     * row; `synced` (locally present or previously synced ids) gates adoption, remote deletion and local drops, so
+     * old unsynced Stremio items are neither imported, deleted nor pushed. Re-adding on either side wins over
+     * tombstones.
      */
     static SyncPlan plan(Set<String> local, Set<String> tombLocal, Set<String> remote, Set<String> tombRemote,
             Set<String> synced, Map<String, Long> remoteCtime, long since) {
@@ -209,7 +211,10 @@ final class Stremio {
             Long ct = remoteCtime.get(id);
             if (ct != null && ct >= since) p.addLocal.add(id);
         }
-        for (String id : local) if (!remote.contains(id)) p.pushUp.add(id);
+        // Never push up what Stremio removed: untracked, it's a pre-existing library item we leave alone;
+        // tracked, the owner deleted it there, so it is dropped locally instead (dropLocal below).
+        for (String id : local) if (!remote.contains(id) && !tombRemote.contains(id)) p.pushUp.add(id);
+        for (String id : local) if (tombRemote.contains(id) && synced.contains(id)) p.dropLocal.add(id);
         for (String id : tombLocal) if (remote.contains(id) && synced.contains(id)) p.deleteRemote.add(id);
         for (String id : tombRemote) {
             if (!local.contains(id) && !tombLocal.contains(id) && synced.contains(id)) p.tombstone.add(id);
