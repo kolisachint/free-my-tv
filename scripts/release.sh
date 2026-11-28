@@ -2,6 +2,8 @@
 # Usage: scripts/release.sh X.Y.Z [notes-file]
 # DRY_RUN=1: bump and test offline, restoring files even when a check fails.
 # RESUME=1: finish an interrupted preparation for an existing local tag.
+# A plain retry also recovers a run that committed the bump but died before
+# tagging: the untagged `chore: release X.Y.Z` commit is reused, never bumped twice.
 # The release stays a draft until release-android.yml has verified every download.
 #
 # Manual releases, including the FIRST release (1.1.0): run from synchronized
@@ -95,7 +97,7 @@ if [ -n "${2:-}" ]; then
 else
     section=
     if [ -f CHANGELOG.md ]; then
-        section=$(awk -v v="$ver" '/^## /{on = ($2 == v || $2 == "[" v "]")} on' CHANGELOG.md | sed 1d)
+        section=$(awk -v v="$ver" '/^## /{h=$2; sub(/^\[/,"",h); sub(/\].*/,"",h); sub(/^v/,"",h); on=(h==v)} on' CHANGELOG.md | sed 1d)
     fi
     {
         echo "## Changes"; echo
@@ -104,10 +106,10 @@ else
         else
             # No previous tag is a valid (first, manual) release. Include the root commit.
             if [ "$resume" = 1 ]; then
-                prev=$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)
+                prev=$(git describe --tags --match 'v*' --abbrev=0 "$tag^" 2>/dev/null || true)
                 end="$tag"
             else
-                prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+                prev=$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null || true)
                 end=HEAD
             fi
             if [ -n "$prev" ]; then range="$prev..$end"; else range="$end"; fi
@@ -122,7 +124,18 @@ fi
 
 if [ "$resume" = 0 ]; then
     snapshot
-    python3 scripts/bump-version.py set app/AndroidManifest.xml "$ver" >/dev/null
+    current_ver=$(python3 scripts/bump-version.py show app/AndroidManifest.xml)
+    head_msg=$(git log -1 --pretty=%s)
+    # A previous run may have committed the bump but died before tagging
+    # (commit and tag are separate steps). Reuse that commit so a retry
+    # never bumps versionCode twice. The boundary guard keeps 1.2.3 from
+    # matching a 1.2.30 marker.
+    if [ "$current_ver" = "$ver" ] && [[ "$head_msg" =~ chore:\ release\ $ver([^0-9.]|$) ]]; then
+        reused=1
+    else
+        reused=0
+        python3 scripts/bump-version.py set app/AndroidManifest.xml "$ver" >/dev/null
+    fi
     if [ "$dry" = 1 ]; then
         tools/check.sh android
         cat "$notes"
@@ -130,9 +143,11 @@ if [ "$resume" = 0 ]; then
         echo "dry run complete: restoring version files"
         exit 0
     fi
-    tools/check.sh android
-    git add app/AndroidManifest.xml
-    git diff --cached --quiet || git commit -q -m "chore: release $ver"
+    if [ "$reused" = 0 ]; then
+        tools/check.sh android
+        git add app/AndroidManifest.xml
+        git diff --cached --quiet || git commit -q -m "chore: release $ver"
+    fi
     rollback=0
     git tag -a "$tag" -m "$TITLE $ver"
 fi

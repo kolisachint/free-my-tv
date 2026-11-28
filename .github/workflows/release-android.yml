@@ -44,9 +44,27 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      # The tag under test is untrusted: its bytes go to release/ and are
+      # only ever read (manifest/APK), never executed. Every script below
+      # runs from a pinned trusted checkout of main instead.
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
+          path: release
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+      - name: Require the tag to be reachable from main
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git -C release fetch --no-tags origin main
+          git -C release merge-base --is-ancestor "$TAG" FETCH_HEAD \
+            || { echo "release: $TAG is not reachable from main" >&2; exit 1; }
       - name: Check version and require an unpublished draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,10 +72,10 @@ jobs:
         run: |
           python3 - "$TAG" <<'PYCODE'
           import importlib, pathlib, sys
-          spec = importlib.util.spec_from_file_location("release", "scripts/publish-release.py")
+          spec = importlib.util.spec_from_file_location("release", "trusted/scripts/publish-release.py")
           release = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(release)
-          release.expected_assets(pathlib.Path.cwd(), sys.argv[1])
+          release.expected_assets(pathlib.Path("release"), sys.argv[1])
           release.draft(sys.argv[1])
           PYCODE
   build:
@@ -68,6 +86,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false
       # The JDK and SDK the README asks for, not whatever the runner image has (build.sh takes the newest it finds,
       # so a newer android.jar would let through a call that breaks everyone's build).
       - uses: actions/setup-java@v5
@@ -96,6 +115,7 @@ jobs:
             fi
           done
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
       - name: Build and test the release APK
         env:
           FREEMYTVO_KEYSTORE: ${{ runner.temp }}/release.keystore
@@ -103,6 +123,11 @@ jobs:
           FREEMYTVO_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           FREEMYTVO_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: tools/check.sh android
+      # Passwords lived in this file's environment: remove the keystore even
+      # when the build fails so a later step can never pick it up.
+      - name: Remove the release keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/release.keystore"
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
@@ -117,16 +142,24 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Same split as validate: read the manifest from the tag, run the
+      # publication gate from trusted main.
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
+          path: release
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: android-*
-          merge-multiple: true
+          name: android-apk
           path: dist
       - name: Verify the download, attach it to the draft, then publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: python3 scripts/publish-release.py "$TAG" dist
+        run: python3 trusted/scripts/publish-release.py --root release "$TAG" dist

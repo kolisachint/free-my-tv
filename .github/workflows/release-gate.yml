@@ -31,6 +31,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
       - name: Decide the bump from PR labels
         id: decide
         env:
@@ -71,8 +72,10 @@ jobs:
           current=$(python3 scripts/bump-version.py show app/AndroidManifest.xml)
           head_msg=$(git log -1 --pretty=%s)
           # A merged `chore: release` fallback PR already carries the bump:
-          # tag it instead of bumping twice.
-          if [ "$head_msg" = "chore: release $current" ]; then
+          # tag it instead of bumping twice. Squash merges append " (#N)"
+          # and merge commits wrap the subject, so match the marker with a
+          # version boundary instead of exact equality.
+          if [[ "$head_msg" =~ chore:\ release\ $current([^0-9.]|$) ]]; then
             tag="v$current"
             if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
               echo "tag $tag already exists; refusing to release twice" >&2
@@ -117,10 +120,16 @@ jobs:
           NEXT: ${{ steps.decide.outputs.next }}
           BUMPED: ${{ steps.decide.outputs.bumped }}
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          # The checkout keeps no credentials: authenticate only this push,
+          # then scrub the token from the remote URL.
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          scrub() { git remote set-url origin "https://github.com/${REPO}.git"; }
+          trap scrub EXIT
           if [ "$BUMPED" = true ]; then
             python3 scripts/bump-version.py set app/AndroidManifest.xml "$NEXT" >/dev/null
             git add app/AndroidManifest.xml
@@ -138,7 +147,7 @@ jobs:
             fi
           else
             git tag -a "$TAG" -m "Free My TV $NEXT"
-            git push origin "$TAG"
+            git push --atomic origin "$TAG"
             echo "pushed=true" >>"$GITHUB_OUTPUT"
           fi
       - name: Open a release PR when main is protected
@@ -175,7 +184,17 @@ jobs:
           import os, re
           body = os.environ.get("PR_BODY", "")
           m = re.search(r"^###\s+My take\s*$\n?(.*?)(?=^#{1,3}\s|\Z)", body, re.M | re.S)
-          print(m.group(1).strip() if m else "")
+          take = m.group(1).strip() if m else ""
+          # Author markdown is untrusted in release notes: drop images, links
+          # and HTML, neutralize fences, and render as a fenced block so
+          # nothing in it becomes release-notes structure.
+          take = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", take)
+          take = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", take)
+          take = re.sub(r"<[^>]*>", "", take)
+          take = take.replace("```", "'''")
+          if len(take) > 4000:
+              take = take[:4000].rstrip() + "\n\n(truncated)"
+          print(take)
           PY
           )
           authors=$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --paginate \
@@ -184,7 +203,9 @@ jobs:
             echo "## Highlights"
             echo
             if [ -n "$take" ]; then
+              echo '```text'
               echo "$take"
+              echo '```'
             else
               echo "_The author did not include a \`### My take\` section._"
             fi
@@ -224,4 +245,8 @@ jobs:
     uses: ./.github/workflows/release-android.yml
     with:
       tag: ${{ needs.gate.outputs.tag }}
-    secrets: inherit
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

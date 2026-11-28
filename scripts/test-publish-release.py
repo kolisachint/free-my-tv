@@ -34,6 +34,8 @@ class PublicationTests(unittest.TestCase):
         self.dist.mkdir()
         self.calls = []
         self.remote = {}
+        self.releases = []
+        self.downloads = {}
         self.public = False
         self.upload_error = False
         self.remote_mutation = lambda assets: assets
@@ -58,6 +60,21 @@ class PublicationTests(unittest.TestCase):
             self.remote = self.remote_mutation({Path(p).name: Path(p).stat().st_size for p in args[3:-1]})
         if args[:2] == ("release", "edit"):
             self.public = True
+        if args[:2] == ("release", "list"):
+            return subprocess.CompletedProcess(args, 0, json.dumps(self.releases))
+        if args[:2] == ("release", "download"):
+            out = None
+            patterns = []
+            rest = list(args[3:])
+            while rest:
+                flag = rest.pop(0)
+                if flag == "--dir":
+                    out = Path(rest.pop(0))
+                elif flag == "--pattern":
+                    patterns.append(rest.pop(0))
+            for name in patterns:
+                data = self.downloads.get(name, (self.dist / name).read_bytes())
+                (out / name).write_bytes(data)
         return subprocess.CompletedProcess(args, 0, "")
 
     def publish(self):
@@ -68,14 +85,45 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(self.public)
         self.assertFalse(any(args[:2] == ["release", "edit"] for args in self.calls))
 
-    def test_apk_publishes_only_after_upload_and_inventory_check(self):
+    def test_apk_publishes_only_after_upload_inventory_and_rehash(self):
         self.publish()
         self.assertTrue(self.public)
         self.assertEqual(self.remote, {"FreeMyTV.apk": (self.dist / "FreeMyTV.apk").stat().st_size,
                                        "SHA256SUMS": (self.dist / "SHA256SUMS").stat().st_size})
-        self.assertEqual([a[1] for a in self.calls], ["view", "upload", "view", "edit"])
+        self.assertEqual([a[1] for a in self.calls], ["view", "upload", "view", "download", "list", "edit"])
         self.assertIn("--verify-tag", self.calls[-1])
+        self.assertIn("--latest", self.calls[-1])
         self.assertIn("SHA256SUMS", self.remote)
+
+    def test_backport_does_not_steal_latest(self):
+        self.releases = [{"tagName": "v1.2.3", "isDraft": False},
+                         {"tagName": "v9.9.9", "isDraft": False}]
+        self.publish()
+        self.assertTrue(self.public)
+        self.assertNotIn("--latest", self.calls[-1])
+        self.assertIn("--verify-tag", self.calls[-1])
+
+    def test_draft_versions_do_not_block_latest(self):
+        self.releases = [{"tagName": "v9.9.9", "isDraft": True}]
+        self.publish()
+        self.assertTrue(self.public)
+        self.assertIn("--latest", self.calls[-1])
+
+    def test_tampered_bytes_keep_draft_private(self):
+        apk = (self.dist / "FreeMyTV.apk").read_bytes()
+        tampered = bytearray(apk)
+        tampered[0] ^= 1
+        self.downloads = {"FreeMyTV.apk": bytes(tampered)}
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assert_unpublished()
+
+    def test_symlinked_sums_rejected_before_network(self):
+        sums = self.dist / "SHA256SUMS"
+        sums.symlink_to(self.root / "app/AndroidManifest.xml")
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertEqual(self.calls, [])
 
     def test_missing_apk_download_never_contacts_github(self):
         (self.dist / "FreeMyTV.apk").unlink()
@@ -159,13 +207,49 @@ class WorkflowContractTests(unittest.TestCase):
         publication = self.job("publish")
         self.assertIn("needs: [validate, build]", publication)
         self.assertNotIn("if:", publication)
-        self.assertIn("pattern: android-*", publication)
+        self.assertIn("name: android-apk", publication)
+        self.assertNotIn("pattern:", publication)
+
+    def test_publication_runs_trusted_scripts_against_untrusted_tag(self):
+        self.assertIn("path: release", self.source)
+        self.assertIn("path: trusted", self.source)
+        self.assertIn("ref: main", self.source)
+        self.assertIn("--root release", self.source)
+        self.assertIn("merge-base --is-ancestor", self.source)
+        self.assertNotIn("run: python3 scripts/publish-release.py", self.source)
+
+    def test_all_checkouts_drop_credentials(self):
+        for workflow in sorted(self.workflows.glob("*.yml")):
+            text = workflow.read_text()
+            self.assertEqual(text.count("persist-credentials: false"),
+                             text.count("uses: actions/checkout@"), workflow.name)
+
+    def test_gate_pushes_atomically_and_names_secrets_explicitly(self):
+        gate = (self.workflows / "release-gate.yml").read_text()
+        self.assertNotIn("secrets: inherit", gate)
+        for secret in ["ANDROID_KEYSTORE_BASE64", "ANDROID_KEY_ALIAS",
+                       "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_PASSWORD"]:
+            self.assertIn(secret, gate)
+        self.assertNotIn('git push origin "$TAG"', gate)
+        self.assertIn("git push --atomic", gate)
+        # The author section is fenced, never copied verbatim.
+        self.assertIn("```text", gate)
+        self.assertNotIn('[ "$head_msg" = "chore: release $current" ]', gate)
+
+    def test_keystore_and_passwords_are_locked_down(self):
+        build = (self.root / "build.sh").read_text()
+        self.assertIn("chmod 600", build)
+        self.assertIn("file:$PASSDIR/ks.pass", build)
+        self.assertNotIn('"pass:$KS_PASS"', build)
+        self.assertIn("chmod 600", self.source)
+        self.assertIn("Remove the release keystore", self.source)
 
     def test_only_the_publish_step_can_attach_to_the_release(self):
         self.assertNotIn("gh release create", self.source)
-        self.assertEqual(self.source.count("run: python3 scripts/publish-release.py"), 1)
-        self.assertIn("scripts/publish-release.py", self.job("publish"))
-        self.assertNotIn("python3 scripts/publish-release.py", self.job("build"))
+        self.assertEqual(self.source.count("scripts/publish-release.py"), 2)
+        self.assertIn("trusted/scripts/publish-release.py --root release", self.job("publish"))
+        self.assertIn("trusted/scripts/publish-release.py", self.job("validate"))
+        self.assertNotIn("publish-release.py", self.job("build"))
 
     def test_gate_triggers_android_with_tag_and_nothing_nightly(self):
         gate = (self.workflows / "release-gate.yml").read_text()

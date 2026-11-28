@@ -6,6 +6,7 @@ SDK build, real tag, release, or workflow dispatch is performed.
 """
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,9 +16,8 @@ import unittest
 
 SCRIPT = Path(__file__).with_name("release.sh")
 BUMP = Path(__file__).with_name("bump-version.py")
-APP = SCRIPT.parent.parent.name
-if APP != "free-my-tv":
-    raise RuntimeError("run this test from the free-my-tv repository")
+# The repository directory may have any name (checkout, worktree, copy).
+REPO_DIR = "repo-under-test"
 GIT = shutil.which("git")
 MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -53,9 +53,9 @@ else: raise RuntimeError(name)
 
 class ReleaseTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix=f"{APP}-release-test-")
+        self.temp = tempfile.TemporaryDirectory(prefix="release-test-")
         self.base = Path(self.temp.name)
-        self.repo = self.base / APP
+        self.repo = self.base / REPO_DIR
         self.repo.mkdir()
         self.state = self.base / "state"
         self.state.mkdir()
@@ -206,6 +206,46 @@ class ReleaseTest(unittest.TestCase):
         self.run_release(success=False)
         self.assert_original()
         self.assertEqual({call[0] for call in self.calls()}, {"gh"})
+
+    def test_changelog_heading_variants_still_feed_notes(self):
+        for heading in ["## v0.2.0", "## [0.2.0] - 2026-01-01", "## 0.2.0"]:
+            with self.subTest(heading=heading):
+                (self.repo / "CHANGELOG.md").write_text(f"# Changelog\n\n{heading}\n\n- User-facing change.\n")
+                self.git("add", "CHANGELOG.md")
+                self.git("commit", "-qm", "docs")
+                result = self.run_release(dry=True)
+                self.assertIn("User-facing change", result.stdout)
+
+    def test_retry_after_commit_without_tag_reuses_commit(self):
+        # Simulate a crash between commit and tag: bump and commit, no tag.
+        subprocess.run([sys.executable, "scripts/bump-version.py", "set",
+                        "app/AndroidManifest.xml", "0.2.0"],
+                       cwd=self.repo, env=self.env, check=True, capture_output=True)
+        self.git("add", "app/AndroidManifest.xml")
+        self.git("commit", "-qm", "chore: release 0.2.0")
+        self.git("push", "-q", "origin", "main")
+        head = self.git("rev-parse", "HEAD")
+        self.run_release()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("rev-parse", "v0.2.0^{commit}"), head)
+        code = re.search(r'versionCode="(\d+)"', (self.repo / "app/AndroidManifest.xml").read_text()).group(1)
+        self.assertEqual(code, "3", "retry must not bump versionCode twice")
+
+    def test_invalid_flag_values_are_rejected(self):
+        for flags in [{"DRY_RUN": "2"}, {"RESUME": "3"}, {"DRY_RUN": "1", "RESUME": "1"}]:
+            with self.subTest(flags=flags):
+                env = dict(self.env, **flags)
+                result = subprocess.run(["bash", "scripts/release.sh", "0.2.0"],
+                                        cwd=self.repo, env=env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assert_original()
+                self.assertEqual(self.git("tag"), "")
+
+    def test_push_and_describe_use_release_tag_hygiene(self):
+        source = SCRIPT.read_text()
+        self.assertIn("git push --atomic origin main", source)
+        self.assertIn("--match 'v*'", source)
+        self.assertNotIn('= "chore: release', source)
 
     def test_invalid_version_has_no_effect(self):
         self.run_release("v0.2.0;echo bad", success=False)

@@ -133,5 +133,14 @@ elif [ ! -f "$KS_FILE" ]; then
   "$KEYTOOL" -genkeypair -keystore "$KS_FILE" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 20000 \
     -storepass "$KS_PASS" -keypass "$KEY_PASS" -dname "CN=Free My TV" >/dev/null 2>&1
 fi
-"$BT/apksigner$BAT" sign --ks "$KS_FILE" --ks-key-alias "$KS_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" --out FreeMyTV.apk out/aligned.apk
+chmod 600 "$KS_FILE"
+# Passwords must not appear on a command line (visible via ps): hand
+# apksigner files readable only by this user, and remove them on exit.
+PASSDIR="$(mktemp -d)"
+chmod 700 "$PASSDIR"
+printf '%s' "$KS_PASS" >"$PASSDIR/ks.pass"
+printf '%s' "$KEY_PASS" >"$PASSDIR/key.pass"
+chmod 600 "$PASSDIR/ks.pass" "$PASSDIR/key.pass"
+trap 'rm -rf "$PASSDIR"' EXIT
+"$BT/apksigner$BAT" sign --ks "$KS_FILE" --ks-key-alias "$KS_ALIAS" --ks-pass "file:$PASSDIR/ks.pass" --key-pass "file:$PASSDIR/key.pass" --out FreeMyTV.apk out/aligned.apk
 echo "Built FreeMyTV.apk ($(du -h FreeMyTV.apk | cut -f1)). Install: adb install -r FreeMyTV.apk"

@@ -34,8 +34,9 @@ Every release notes draft has three sections:
 
 - **Highlights** — written by the PR author. Add a `### My take` section to
   the PR body describing the change from the user's point of view (the PR
-  template already has the heading). The gate copies that section verbatim;
-  without it the notes say so.
+  template already has the heading). The gate renders that section inside a
+  fenced block with links, images and HTML stripped, so author markdown can
+  never become release-notes structure; without it the notes say so.
 - **Credits** — author plus commit contributors, collected via `gh`.
 - **Changes** — commit subjects since the previous tag.
 
@@ -117,19 +118,24 @@ gh run watch RUN_ID --exit-status
 ```
 
 The orchestrator validates the numeric `vX.Y.Z` tag, its manifest version and
-the draft state. The build job installs the JDK and SDK the README asks for,
-restores the release keystore (fail closed), runs `tools/check.sh android`
-and uploads `FreeMyTV.apk` as a workflow artifact without changing a release.
-The final job runs only after validation and build both succeed, rejects a
-missing, empty or unexpected file, generates `SHA256SUMS`, uploads the APK to
-the draft and checks its exact name and size remotely. Only then does it
-publish. Remote byte content is not independently downloaded and rehashed by
-this gate.
+the draft state, and requires the tag to be reachable from `main`
+(`git merge-base --is-ancestor`): a tag cut anywhere else is refused. The
+build job installs the JDK and SDK the README asks for, restores the release
+keystore (fail closed), runs `tools/check.sh android` and uploads
+`FreeMyTV.apk` as a workflow artifact without changing a release. The final
+job runs only after validation and build both succeed, rejects a missing,
+empty or unexpected file, generates `SHA256SUMS`, uploads the APK to the
+draft, checks its exact name and size remotely, then downloads every attached
+asset and compares SHA-256 digests against the local build. Only then does
+it publish, passing `--latest` only when the tag is the highest published
+(non-draft) version, so backports never steal the latest pointer.
 
 ## Recover without a new version
 
-If local preparation stopped after committing or tagging, inspect its error
-and use:
+If local preparation committed the bump but died before tagging, just run
+the same command again: the untagged `chore: release X.Y.Z` commit is reused
+instead of bumping `versionCode` twice. If it stopped after tagging, inspect
+its error and use:
 
 ```bash
 RESUME=1 scripts/release.sh X.Y.Z
@@ -158,6 +164,17 @@ workflow refuses to overwrite a release that is already public.
 
 Old public releases can still be inspected and downloaded normally; this
 workflow intentionally does not rebuild or overwrite them.
+
+### Protect the tag namespace
+
+Tags are the release trigger, so restrict who can create them: add a tag
+protection rule for `v*` (Settings → Tags) limited to maintainers and the
+release automation, and keep branch protection on `main`. The gate refuses
+any tag that is not reachable from `main`, but that check only works if
+untrusted branches cannot mint `v*` tags and `main` cannot be rewritten
+around them. Never push tags by hand; `release-android.yml` refuses tags
+whose release is already public, and it runs its scripts from `main`,
+reading only the manifest and APK from the tag under test.
 
 ## Build the APK without publishing
 
