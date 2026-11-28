@@ -32,7 +32,7 @@ SERIAL = []   # -s <ip>:5555 once connected, so a phone or another TV on adb doe
 
 
 def adb(*args):
-    return subprocess.run(['adb', *SERIAL], capture_output=True, text=True)
+    return subprocess.run(['adb', *SERIAL, *args], capture_output=True, text=True)
 
 
 def key_of(entry):
