@@ -35,6 +35,7 @@ final class HomeHero {
         String label = "", talk = "", initial = "";
         Title.Provider provider;   // the app it opens (null: Stremio, the card itself, or the +)
         boolean primary, stremio, plus, app;
+        boolean saved;   // the +: the title is already on the Watchlist (drawn as a check)
         final RectF rect = new RectF();
     }
 
@@ -88,6 +89,10 @@ final class HomeHero {
         if (t != null) {
             s.title = t.title;
             s.titlePaint = t.title.length() > 26 ? fx.heroTitleX : t.title.length() > 16 ? fx.heroTitleL : fx.heroTitle;
+            // Too wide at that size: one size down before cutting it with an ellipsis.
+            if (s.titlePaint != fx.heroTitleX && s.titlePaint.measureText(s.title) > 900) {
+                s.titlePaint = s.titlePaint == fx.heroTitle ? fx.heroTitleL : fx.heroTitleX;
+            }
             s.title = Fx.fit(s.title, s.titlePaint, 900);
             boolean resume = card.cont != null && ContinueItem.SOURCE_STREMIO.equals(card.cont.source);
             s.eyebrow = (resume ? Ui.tr("Continue in Stremio") : eyebrowFor(t, row)).toUpperCase(Ui.locale());
@@ -146,8 +151,11 @@ final class HomeHero {
             }
         }
         Title plus = plusTitle(s);
-        if (plus != null && Watchlist.keyFor(plus) != null) {
-            addPill(s, "+", null, false, false, true).talk = Ui.tr("Add to Watchlist");
+        String plusKey = Watchlist.keyFor(plus);
+        if (plusKey != null) {
+            Pill p = addPill(s, "+", null, false, false, true);
+            p.saved = Watchlist.get(home.context()).has(plusKey);   // already saved: a check, not a +
+            p.talk = p.saved ? Ui.tr("In your Watchlist") : Ui.tr("Add to Watchlist");
         }
         layoutPills(s);
         swap(s);
@@ -406,8 +414,13 @@ final class HomeHero {
             fx.stroke.setColor(ink);
             fx.stroke.setStrokeWidth(5);
             fx.stroke.setStrokeCap(Paint.Cap.ROUND);
-            c.drawLine(cx - 12, cy, cx + 12, cy, fx.stroke);
-            c.drawLine(cx, cy - 12, cx, cy + 12, fx.stroke);
+            if (p.saved) {
+                c.drawLine(cx - 13, cy + 1, cx - 4, cy + 10, fx.stroke);
+                c.drawLine(cx - 4, cy + 10, cx + 13, cy - 9, fx.stroke);
+            } else {
+                c.drawLine(cx - 12, cy, cx + 12, cy, fx.stroke);
+                c.drawLine(cx, cy - 12, cx, cy + 12, fx.stroke);
+            }
             fx.stroke.setStrokeCap(Paint.Cap.BUTT);
         } else {
             if (p.stremio) {

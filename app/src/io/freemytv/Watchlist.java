@@ -52,6 +52,13 @@ final class Watchlist {
     /** The row's titles, in the JSON's order (unknown ids skipped silently). */
     List<Title> titles() { return titles; }
 
+    /** True when the title with this key is on the row (the hero's + then shows a check). Main thread. */
+    boolean has(String key) {
+        if (key == null) return false;
+        for (Title t : titles) if (key.equals(t.key())) return true;
+        return false;
+    }
+
     /** Cheap when the inbox is empty (two directory listings): consume a pushed JSON, resolve, recheck the apps. */
     void refresh() {
         importInbox();

@@ -36,6 +36,7 @@ function ring(parent, w, h, r, pad, bw) {
 function magIcon(parent) { var m = E('div', 'magico', parent); E('div', 'mc', m); E('div', 'mh', m); return m; }
 var SVG_SEARCH = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>';
 var SVG_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+var SVG_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 function grad(title) { var h = hashStr(title) % 360; return 'background:linear-gradient(135deg,hsl(' + h + ',14%,20%),hsl(' + ((h + 40) % 360) + ',16%,11%))'; }
 /* Windowed card image: gradient + title until updateWindow() asks for the real image (small, ~w300). */
 function holder(parent, url, title) {
@@ -272,6 +273,7 @@ function setHero(it, kind, cont) {
   $('eyebrow').textContent = eyebrowFor(it, kind);
   var t = $('title'); t.textContent = it.name;
   t.className = it.name.length > 26 ? 'xlong' : it.name.length > 16 ? 'long' : '';
+  if (t.className !== 'xlong' && t.scrollWidth > 900) t.className = t.className ? 'xlong' : 'long';   // one size down before the ellipsis
   var ch = '<span class="chip imdb"><small>IMDb</small>' + it.rating.toFixed(1) + '</span>';
   it.genres.forEach(function (g) { ch += '<span class="chip">' + g + '</span>'; });
   $('chips').innerHTML = ch;
@@ -287,7 +289,9 @@ function setHero(it, kind, cont) {
     actEls.push(b);
     actFns.push(function () { toast('Opens ' + n + (cont ? ' at S' + cont.season + ' E' + cont.ep : '') + ' (mock)'); });
   });
-  var pl = E('div', 'btn round f', A); pl.title = 'Add to Watchlist'; pl.innerHTML = SVG_PLUS;
+  // Already saved: a check instead of the + (pressing it still just says so).
+  var saved = getWatch().indexOf(it) >= 0;
+  var pl = E('div', 'btn round f', A); pl.title = saved ? 'In your Watchlist' : 'Add to Watchlist'; pl.innerHTML = saved ? SVG_CHECK : SVG_PLUS;
   actEls.push(pl);
   actFns.push(function () { addWatch(it); });
   actEls.forEach(function (b, i) {
