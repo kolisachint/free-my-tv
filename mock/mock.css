@@ -65,7 +65,7 @@
   .why span{font-size:17px;color:var(--ink-2);display:flex;align-items:center;gap:8px}
   .why span::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--accent-2);transform:rotate(45deg)}
   .why span+span{margin-left:18px}
-  .actions{display:flex;gap:18px;align-items:center}
+  .actions{display:flex;gap:18px;row-gap:14px;align-items:center;flex-wrap:wrap;max-width:980px}
   .btn{height:72px;padding:0 34px 0 26px;border-radius:999px;display:flex;align-items:center;gap:14px;font-size:24px;font-weight:700;
        background:var(--glass-2);border:1px solid var(--line);transition:all .25s var(--ease);cursor:pointer}
   .btn .pv{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-size:15px;font-weight:900}

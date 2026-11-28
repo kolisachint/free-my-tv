@@ -102,11 +102,11 @@ function firstInstalled(it) {
   for (i = 0; i < g.length; i++) for (j = 0; j < g[i].list.length; j++) if (g[i].list[j].installed) return g[i].list[j].name;
   return 'Stremio';
 }
-/* installed apps for the hero: best first, max 3, Stremio always last */
+/* installed apps for the hero: best first, max 2 + Stremio last (3 pills + the + button fit the 980px hero) */
 function heroApps(it) {
   var out = [], seen = {};
   waysFor(it).forEach(function (g) { g.list.forEach(function (p) { if (!seen[p.name] && p.installed && p.name !== 'Stremio') { seen[p.name] = 1; out.push(p.name); } }); });
-  out = out.slice(0, 3); out.push('Stremio');
+  out = out.slice(0, 2); out.push('Stremio');
   return out;
 }
 /* provider badge: [label, color] (reference .pv squares) */
