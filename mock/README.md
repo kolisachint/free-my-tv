@@ -2,6 +2,18 @@
 
 Static design mock of the redesigned TV home. 1920x1080 stage, scaled to the window. No real TV integration.
 
+**Base look = the reference design** `free-my-tv-home.html` (dark Android-TV home): its tokens (`:root` vars), header
+(Search pill + clock), hero (eyebrow, 112 px h1, IMDb/genre chips, meta line, Play/app pills + round "+"), rows
+(`.row-head` + `.track` of 352x198 `.card`s, white focus ring, 1.08 scale), search overlay (blur) are copied as-is at the
+top of `mock.css`. Only change: `#stage` is `left:0;top:0;transform-origin:0 0` and `fit()` translates + scales (the
+reference's `left/top:50%` pushed the canvas off-screen). Everything below the "mock additions" banner is ours.
+Data and behavior come from `data.js` (real Cinemeta titles/posters) and `search.js` (search engine, unchanged).
+
+Rows: Continue in Stremio (2, progress + S2E5) → Watchlist (8; hold Enter 500 ms removes) → Movies 15 → Shows 15 →
+Apps (installed only) → Shortcuts. Rows live in a clip under the hero; the focused row slides to its top, so it is
+always on screen. Hero follows focus; actions: Play on best installed app, other installed apps, Stremio last, "+"
+adds to Watchlist. Down from Shortcuts opens the drawer.
+
 ## Open
 
     open mock/index.html
@@ -24,7 +36,7 @@ Images load from the internet (metahub, Cinemeta). Offline, cards show a gradien
 | H | Hide / show the key hint strip (bottom right) |
 | Mouse wheel | Down / up one row (throttled); shift+wheel or sideways wheel = left / right |
 | Hover / click / right-click | Hover focuses, click = Enter, right-click = Back |
-| R | No shadows at all on / off |
+| R | Low-RAM look: no shadows, blur, filters or Ken Burns on / off |
 | D | Debug overlay (bottom-left, above the hint strip): images loaded, estimated decoded MB, last frame ms |
 | W | Wi-Fi connected / disconnected |
 | S or / | Search (letters type inside it; Backspace deletes, Back when empty) |

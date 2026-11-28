@@ -2,32 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Free My TV: home mock</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="mock.css">
 </head>
 <body tabindex="-1">
 <div id="stage" tabindex="-1">
-  <div id="sky"><div class="grad day"></div><div class="grad night"></div><div id="lift"></div></div>
+  <div id="home">
+    <div id="arts"><div class="art" id="hs0"></div><div class="art" id="hs1"></div></div>
+    <div class="scrim"></div>
 
-  <div id="home" class="layer">
-    <div id="hero" class="layer">
-      <div class="hslide" id="hs0"></div>
-      <div class="hslide" id="hs1"></div>
-      <div class="htext" id="ht0"></div>
-      <div class="htext" id="ht1"></div>
-    </div>
-    <div id="topbar"></div>
-    <div id="rowsClip"><div id="rows"></div></div>
+    <header>
+      <div class="icon-btn f" id="searchBtn" title="Search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><span>Search</span>
+      </div>
+      <div class="clock"><b id="time">20:09</b><span id="date">Sat, Nov 28</span></div>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow"><span class="dot"></span><span id="eyebrow"></span></div>
+      <h1 id="title"></h1>
+      <div class="chips" id="chips"></div>
+      <div class="meta" id="meta"></div>
+      <div class="actions" id="actions"></div>
+    </section>
+
+    <section class="rows" id="rowsClip"><div id="rows"></div></section>
   </div>
 
-  <div id="drawer" class="layer"></div>
-  <div id="search" class="layer"></div>
-  <div id="scrim" class="layer"></div>
-  <div id="sheet" class="layer"></div>
+  <div id="drawer"></div>
+  <div id="search" class="search"></div>
+  <div id="sheet"></div>
   <div id="toast"></div>
   <div id="dbg" style="display:none"></div>
-  <div id="hint"><b>Keys</b> ←↑→↓ move · Enter open (hold removes in Watchlist) · Back/Esc/right-click back · N night · R no shadows · S search · W wifi · M mic · O overview · D debug · H hide this · wheel scrolls</div>
+  <div id="hint"><b>Keys</b> ←↑→↓ move · Enter open (hold removes in Watchlist) · Back/Esc back · N night · R low-RAM · S search · W wifi · M mic · O overview · D debug · H hide</div>
 </div>
 <div id="ov" style="display:none"></div>
 <script src="data.js"></script>
